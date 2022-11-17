@@ -9,7 +9,7 @@ from typing import Mapping
 
 from config.state import config
 from constants import Arch
-from dataclass import DataClass
+from munch_class import DataClass
 
 PMOS_ARCHES_OVERRIDES: dict[str, Arch] = {
     "armv7": 'armv7h',
