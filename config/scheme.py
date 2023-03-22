@@ -3,7 +3,7 @@ from __future__ import annotations
 from munch import Munch
 from typing import Any, Optional, Mapping, Union
 
-from dataclass import DataClass, munchclass
+from munch_class import DataClass, munchclass
 from constants import Arch
 
 

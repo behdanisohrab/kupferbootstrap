@@ -9,7 +9,7 @@ from typing import Any, ClassVar, Optional
 
 from config.state import config
 from constants import MAKEPKG_CMD, SRCINFO_FILE, SRCINFO_METADATA_FILE, SRCINFO_INITIALISED_FILE
-from dataclass import DataClass
+from munch_class import DataClass
 from exec.cmd import run_cmd
 from utils import sha256sum
 
