@@ -114,7 +114,7 @@ class Device(DictScheme):
                     f"device package {self.package.name} somehow not in repos, this is a kupferbootstrap bug"
                 )
             pkg = pkgs[self.package.name]
-            file_path = pkg.acquire()
+            file_path, _ = pkg.acquire()
             assert file_path
             assert os.path.exists(file_path)
             deviceinfo_path = "etc/kupfer/deviceinfo"
