@@ -67,14 +67,14 @@ class BinaryPackage(PackageInfo):
 
     def acquire(
         self, dest_dir: Optional[str] = None, filename: Optional[str] = None
-    ) -> str:
+    ) -> tuple[str, bool]:
         raise NotImplementedError()
 
 
 class LocalPackage(BinaryPackage):
     def acquire(
         self, dest_dir: Optional[str] = None, filename: Optional[str] = None
-    ) -> str:
+    ) -> tuple[str, bool]:
         assert (
             self.resolved_url
             and self.filename
@@ -87,14 +87,15 @@ class LocalPackage(BinaryPackage):
                 path
             ) != sha256sum(target):
                 copy_file(path, target, follow_symlinks=True)
-            return target
-        return path
+                changed = True
+            path = target
+        return path, changed
 
 
 class RemotePackage(BinaryPackage):
     def acquire(
         self, dest_dir: Optional[str] = None, filename: Optional[str] = None
-    ) -> str:
+    ) -> tuple[str, bool]:
         assert self.resolved_url and ".pkg.tar." in self.resolved_url
         url = f"{self.resolved_url}"
         assert url
@@ -104,6 +105,6 @@ class RemotePackage(BinaryPackage):
         dest_file_path = os.path.join(dest_dir, filename or self.filename)
 
         logging.info(f"Trying to download package {url}")
-        download_file(dest_file_path, url)
+        changed = download_file(dest_file_path, url)
         logging.info(f"{self.filename} downloaded from repos")
-        return dest_file_path
+        return dest_file_path, changed

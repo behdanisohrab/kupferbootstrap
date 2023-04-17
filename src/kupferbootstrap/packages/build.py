@@ -382,7 +382,7 @@ def try_download_package(
     url = repo_pkg.resolved_url
     assert url
     try:
-        path = repo_pkg.acquire()
+        path, _ = repo_pkg.acquire()
         assert os.path.exists(path)
         return path
     except HTTPError as e:
