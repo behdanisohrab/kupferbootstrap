@@ -82,6 +82,7 @@ class LocalPackage(BinaryPackage):
         )
         path = f"{self.resolved_url.split('file://')[1]}"
         if dest_dir:
+            makedir(dest_dir)
             target = os.path.join(dest_dir, filename or self.filename)
             if os.path.getsize(path) != os.path.getsize(target) or sha256sum(
                 path
