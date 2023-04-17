@@ -11,6 +11,7 @@ from kupferbootstrap.exec.file import makedir, remove_file
 from kupferbootstrap.utils import (
     extract_files_from_tar_generator,
     read_files_from_tar_recursive,
+    sha256sum,
 )
 
 from .distro import Distro, get_base_distro, get_kupfer_local, get_kupfer_https
@@ -69,7 +70,7 @@ def init_keyring_gpg_dir(
 ) -> dict[str, bool]:
     base_dir = base_dir or get_keyring_path(arch, distro_type)
     gpg_dir = get_keyring_gpg_path(base_dir)
-    exists = os.path.exists(gpg_dir)
+    exists = os.path.exists(os.path.join(gpg_dir, "trustdb.gpg"))
     if exists and not lazy:
         remove_file(gpg_dir)
         exists = False
@@ -140,7 +141,8 @@ def init_keyring_dist_dir(
     if (
         lazy and dist_pkgs and not changed and os.path.exists(dist_dir)
     ):  # and keyring_is_created(arch, distro_type):
-        return {name: (val[0], False) for name, val in dist_pkgs.items()}
+        # return {name: (val[0], False) for name, val in dist_pkgs.items()}
+        pass
 
     makedir(dist_dir)
     dist_dirs = []
@@ -150,10 +152,13 @@ def init_keyring_dist_dir(
         _dir = os.path.join(dist_dir, name)
         results[name] = _dir, False
         if lazy and not changed and os.path.exists(_dir):
+            logging.debug(
+                f"Skipping extracting keyring pkg for {name}: dir exists and file unchanged"
+            )
             continue
         extract_keyring_pkg(dist_pkg, _dir)
         dist_dirs.append(_dir)
-        results[name] = dist_pkg, True
+        results[name] = _dir, True
     return results
 
 
@@ -162,16 +167,14 @@ def acquire_dist_pkgs(
 ) -> tuple[dict[str, tuple[str, bool]], bool]:
     if not keyring_packages:
         return {}, False
-    pkgs = {}
+    pkgs: dict[str, BinaryPackage] = {}
     not_found = []
-    distro.scan(lazy=True)
-    repos: dict[str, BinaryPackage] = distro.get_packages()
-    pkg: BinaryPackage
+    pkg: Optional[BinaryPackage]
     for name in keyring_packages:
-        if name not in repos:
+        pkg = distro.find_package(name)
+        if not pkg:
             not_found.append(name)
             continue
-        pkg = repos[name]
         pkgs[name] = pkg
     if not_found:
         raise Exception(
@@ -181,22 +184,27 @@ def acquire_dist_pkgs(
     changed = False
     results = {}
     for name in pkgs:
-        assert isinstance(pkgs[name], BinaryPackage)
         pkg = pkgs[name]
         assert PKGNAME_MARKER in pkg.filename
         comp_ext = pkg.filename.rsplit(PKGNAME_MARKER, 1)[1]
-        target_path, _changed = pkg.acquire(dist_dir, f"{name}.tar{comp_ext}")
+        filename = f"{name}.tar{comp_ext}"
+        filepath = os.path.join(dist_dir, filename)
+        checksum = (
+            None if not os.path.exists(filepath) else sha256sum(filepath)
+        )
+        target_path, _changed = pkg.acquire(dist_dir, filename)
+        _changed = _changed and checksum != sha256sum(filepath)
         results[name] = target_path, _changed
         if _changed:
-            logging.debug(f"{target_path} changed")
             changed = True
+            logging.debug(f"{target_path} changed")
     return results, changed
 
 
 def extract_keyring_pkg(pkg_path: str, dest_path: str):
-    makedir(dest_path)
+    logging.debug(f"Extracting {pkg_path} to {dest_path}")
     extract_files_from_tar_generator(
-        read_files_from_tar_recursive(pkg_path, PKG_KEYRING_FOLDER),
+        read_files_from_tar_recursive(pkg_path, [PKG_KEYRING_FOLDER]),
         dest_path,
         remove_prefix=PKG_KEYRING_FOLDER,
     )
@@ -212,8 +220,8 @@ def get_keyring_path(arch: Arch, distro_type: DistroType, *extra_paths) -> str:
     )
 
 
-def get_keyring_dist_path(base_dir: str) -> str:
-    return os.path.join(base_dir, KEYRING_DIST_DIR)
+def get_keyring_dist_path(base_dir: str, *name) -> str:
+    return os.path.join(base_dir, KEYRING_DIST_DIR, *name)
 
 
 def get_keyring_gpg_path(base_dir: str) -> str:
