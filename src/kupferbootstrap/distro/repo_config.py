@@ -164,7 +164,9 @@ REPOS_CONFIG_DEFAULTS_DICT = ReposConfigFile(
         BASEDISTROS_KEY: {
             arch: {
                 REMOTEURL_KEY: None,
-                KEYRINGS_KEY: arch_def.get(KEYRINGS_KEY, None),
+                KEYRINGS_KEY: arch_def[KEYRINGS_KEY].copy()
+                if KEYRINGS_KEY in arch_def
+                else None,
                 "repos": {
                     k: {"remote_url": v} for k, v in arch_def["repos"].items()
                 },
@@ -173,6 +175,8 @@ REPOS_CONFIG_DEFAULTS_DICT = ReposConfigFile(
         },
     }
 )
+
+
 REPOS_CONFIG_DEFAULT = ReposConfigFile(REPOS_CONFIG_DEFAULTS_DICT)
 
 _current_config = None

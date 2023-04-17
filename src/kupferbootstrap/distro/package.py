@@ -107,5 +107,7 @@ class RemotePackage(BinaryPackage):
 
         logging.info(f"Trying to download package {url}")
         changed = download_file(dest_file_path, url)
-        logging.info(f"{self.filename} downloaded from repos")
+        logging.info(
+            f"{self.filename} {'already ' if not changed else ''}downloaded from repos"
+        )
         return dest_file_path, changed
