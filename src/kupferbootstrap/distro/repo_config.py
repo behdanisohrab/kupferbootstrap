@@ -12,6 +12,7 @@ from ..config.state import config
 from ..constants import (
     Arch,
     BASE_DISTROS,
+    KEYRINGS_KEY,
     KUPFER_HTTPS,
     REPOS_CONFIG_FILE,
     REPOS_CONFIG_FILE_USER,
@@ -50,6 +51,7 @@ class RepoConfig(AbstrRepoConfig):
 
 class BaseDistro(DictScheme):
     remote_url: Optional[str]
+    keyrings: Optional[list[str]]
     repos: dict[str, BaseDistroRepo]
 
 
@@ -57,6 +59,7 @@ class ReposConfigFile(DictScheme):
     kbs_min_version: Optional[str]
     kbs_ci_version: Optional[str]
     remote_url: Optional[str]
+    keyrings: Optional[list[str]]
     repos: dict[str, RepoConfig]
     base_distros: dict[Arch, BaseDistro]
     _path: Optional[str]
@@ -144,6 +147,7 @@ REPOS_CONFIG_DEFAULT = ReposConfigFile(
         "_path": "__DEFAULTS__",
         "_checksum": None,
         REMOTEURL_KEY: KUPFER_HTTPS,
+        KEYRINGS_KEY: [],
         REPOS_KEY: {
             "kupfer_local": REPO_DEFAULTS | {LOCALONLY_KEY: True},
             **{r: deepcopy(REPO_DEFAULTS) for r in REPOSITORIES},
@@ -151,6 +155,7 @@ REPOS_CONFIG_DEFAULT = ReposConfigFile(
         BASEDISTROS_KEY: {
             arch: {
                 REMOTEURL_KEY: None,
+                KEYRINGS_KEY: arch_def.get(KEYRINGS_KEY, None),
                 "repos": {
                     k: {"remote_url": v} for k, v in arch_def["repos"].items()
                 },
