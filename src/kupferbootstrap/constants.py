@@ -58,6 +58,11 @@ DistroArch: TypeAlias = Arch
 TargetArch: TypeAlias = Arch
 
 KEYRINGS_KEY = "keyrings"
+KEYRINGS_LOCAL_KEY = "local_keyring"
+
+KEYRING_REMOTE_NAME = "kupfer-keyring"
+KEYRINGS_LOCAL_NAME = KEYRING_REMOTE_NAME + "-local"
+
 
 ALARM_REPOS = {
     "core": "http://mirror.archlinuxarm.org/$arch/$repo",

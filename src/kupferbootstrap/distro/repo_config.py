@@ -13,6 +13,9 @@ from ..constants import (
     Arch,
     BASE_DISTROS,
     KEYRINGS_KEY,
+    KEYRINGS_LOCAL_KEY,
+    KEYRINGS_LOCAL_NAME,
+    KEYRING_REMOTE_NAME,
     KUPFER_HTTPS,
     REPOS_CONFIG_FILE,
     REPOS_CONFIG_FILE_USER,
@@ -24,6 +27,7 @@ from ..dictscheme import (
     TomlPreserveInlineDictEncoder,
 )
 from ..utils import sha256sum
+
 
 REPOS_KEY = "repos"
 REMOTEURL_KEY = "remote_url"
@@ -60,6 +64,7 @@ class ReposConfigFile(DictScheme):
     kbs_ci_version: Optional[str]
     remote_url: Optional[str]
     keyrings: Optional[list[str]]
+    local_keyring: Optional[str]
     repos: dict[str, RepoConfig]
     base_distros: dict[Arch, BaseDistro]
     _path: Optional[str]
@@ -148,6 +153,7 @@ REPOS_CONFIG_DEFAULT = ReposConfigFile(
         "_checksum": None,
         REMOTEURL_KEY: KUPFER_HTTPS,
         KEYRINGS_KEY: [],
+        KEYRINGS_LOCAL_KEY: KEYRINGS_LOCAL_NAME,
         REPOS_KEY: {
             "kupfer_local": REPO_DEFAULTS | {LOCALONLY_KEY: True},
             **{r: deepcopy(REPO_DEFAULTS) for r in REPOSITORIES},
