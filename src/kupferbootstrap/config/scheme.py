@@ -23,14 +23,12 @@ class SparseProfile(DictScheme):
 
 
 class Profile(SparseProfile):
-    parent: Optional[str]
     device: str
     flavour: str
     pkgs_include: list[str]
     pkgs_exclude: list[str]
     hostname: str
     username: str
-    password: Optional[str]
     size_extra_mb: Union[str, int]
 
 
