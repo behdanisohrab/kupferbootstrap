@@ -90,6 +90,7 @@ class AbstractChroot(Protocol):
         fail_inactive: bool,
         stdout: Optional[FileDescriptor],
         stderr: Optional[FileDescriptor],
+        switch_user: Optional[str],
     ):
         pass
 
