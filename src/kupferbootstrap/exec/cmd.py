@@ -126,6 +126,9 @@ def run_cmd(
     elevation_method: Optional[ElevationMethod] = None,
     stdout: Optional[FileDescriptor] = None,
     stderr: Optional[FileDescriptor] = None,
+    stdin: Optional[FileDescriptor] = None,
+    stdin_input: Optional[bytes] = None,
+    check: Optional[bool] = None,
 ) -> Union[CompletedProcess, int]:
     "execute `script` as `switch_user`, elevating and su'ing as necessary"
     kwargs: dict = {}
@@ -140,6 +143,14 @@ def run_cmd(
             for name, fd in {"stdout": stdout, "stderr": stderr}.items():
                 if fd is not None:
                     kwargs[name] = fd
+        for name, value in {
+            "stdin": stdin,
+            "input": stdin_input,
+            "check": check,
+        }.items():
+            if value is not None:
+                kwargs[name] = value
+
     script = flatten_shell_script(script)
     if cwd:
         kwargs["cwd"] = cwd

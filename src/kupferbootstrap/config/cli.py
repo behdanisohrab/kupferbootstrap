@@ -1,5 +1,6 @@
 import click
 import logging
+import os
 
 from copy import deepcopy
 from typing import Any, Callable, Iterable, Mapping, Optional, Union
@@ -333,6 +334,8 @@ def cmd_config_init(
 ):
     """Initialize the config file"""
     if not non_interactive:
+        from packages.cli import cmd_init as cmd_init_pkgbuilds
+
         logging.info(CONFIG_MSG)
         results: dict[str, dict] = {}
         for section in sections:
@@ -359,6 +362,23 @@ def cmd_config_init(
                 config.write()
             else:
                 return
+            if not non_interactive and not os.path.exists(
+                os.path.join(config.get_path("pkgbuilds"), ".git")
+            ):
+                extra_msg = (
+                    " This way, we can give you a list of devices and flavours later"
+                    if "profiles" in sections
+                    else ""
+                )
+                if click.confirm(
+                    f"It seems you don't have our PKGBUILDs checked out yet.\nWould you like KBS to fetch them?{extra_msg}",
+                    default=True,
+                ):
+                    execute_without_exit(
+                        click.Context(cmd_config).invoke,
+                        ["packages", "init"],
+                        cmd_init_pkgbuilds,
+                    )
         if "profiles" in sections:
             print("Configuring profiles")
             current_profile = (
