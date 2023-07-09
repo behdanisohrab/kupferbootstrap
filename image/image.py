@@ -374,7 +374,7 @@ def partition_device(device: str, boot_partition_size: Optional[str] = None):
         raise Exception(f'Failed to create partitions on {device}')
 
 
-def create_filesystem(device: str, blocksize: Optional[int], label=None, options=[], fstype='ext4'):
+def create_filesystem(device: str, blocksize: Optional[int] = None, label=None, options=[], fstype='ext4'):
     """Creates a new filesystem. Blocksize defaults"""
     labels = ['-L', label] if label else []
     cmd = [f'mkfs.{fstype}', '-F', *labels]
@@ -394,12 +394,12 @@ def create_filesystem(device: str, blocksize: Optional[int], label=None, options
         raise Exception(f'Failed to create {fstype} filesystem on {device} with CMD: {cmd}')
 
 
-def create_root_fs(device: str, blocksize: Optional[int]):
-    create_filesystem(device, blocksize=blocksize, label='kupfer_root', options=['-O', '^metadata_csum', '-N', '100000'])
+def create_root_fs(device: str):
+    create_filesystem(device, label='kupfer_root', options=['-O', '^metadata_csum', '-N', '100000'])
 
 
-def create_boot_fs(device: str, blocksize: Optional[int]):
-    create_filesystem(device, blocksize=blocksize, label='kupfer_boot', fstype='ext2')
+def create_boot_fs(device: str):
+    create_filesystem(device, label='kupfer_boot', fstype='ext2')
 
 
 def install_rootfs(

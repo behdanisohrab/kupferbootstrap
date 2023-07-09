@@ -187,8 +187,8 @@ def cmd_build(
         root_dev = get_cryptmapper_path(encryption_mapper)
 
     assert os.path.exists(root_dev)
-    create_root_fs(root_dev, sector_size)
-    create_boot_fs(boot_dev, sector_size)
+    create_root_fs(root_dev)
+    create_boot_fs(boot_dev)
 
     install_rootfs(
         root_dev,
