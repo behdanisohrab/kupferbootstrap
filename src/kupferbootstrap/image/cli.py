@@ -192,8 +192,8 @@ def cmd_build(
             get_image_path(device, flavour, "root"), f"{rootfs_size_mb - 200}M"
         )
 
-    create_boot_fs(boot_dev, sector_size)
-    create_root_fs(root_dev, sector_size)
+    create_boot_fs(boot_dev)
+    create_root_fs(root_dev)
 
     install_rootfs(
         root_dev,
