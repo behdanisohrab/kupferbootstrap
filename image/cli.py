@@ -25,7 +25,7 @@ from .image import (
     get_device_chroot,
     get_image_path,
     install_rootfs,
-    losetup_rootfs_image,
+    losetup_setup_image,
     mount_chroot,
     partprobe,
     partition_device,
@@ -154,7 +154,7 @@ def cmd_build(
     logging.info(f'Creating new file at {image_path}')
     create_img_file(image_path, f"{rootfs_size_mb + bootfs_size_mb}M")
 
-    loop_device = losetup_rootfs_image(image_path, sector_size or device.get_image_sectorsize_default())
+    loop_device = losetup_setup_image(image_path, sector_size or device.get_image_sectorsize_default())
 
     partition_device(loop_device, boot_partition_size=bootfs_size_str)
     partprobe(loop_device)
@@ -239,7 +239,7 @@ def cmd_inspect(
 
     chroot = get_device_chroot(device.name, flavour, arch, packages=[], use_local_repos=use_local_repos)
     image_path = get_image_path(device, flavour)
-    loop_device = losetup_rootfs_image(image_path, sector_size)
+    loop_device = losetup_setup_image(image_path, sector_size)
     partprobe(loop_device)
     mount_chroot(loop_device + 'p2', loop_device + 'p1', chroot, password=profile_conf.encryption_password)
 
