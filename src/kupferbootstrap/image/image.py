@@ -233,7 +233,7 @@ def get_image_path(
     )
 
 
-def losetup_rootfs_image(image_path: str, sector_size: int) -> str:
+def losetup_setup_image(image_path: str, sector_size: int) -> str:
     logging.debug(
         f"Creating loop device for {image_path} with sector size {sector_size}"
     )

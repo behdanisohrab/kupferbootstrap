@@ -29,7 +29,7 @@ from .image import (
     get_device_chroot,
     get_image_path,
     install_rootfs,
-    losetup_rootfs_image,
+    losetup_setup_image,
     mount_chroot,
     partprobe,
     partition_device,
@@ -121,12 +121,14 @@ def cmd_build(
     )
     bootfs_size_str = IMG_FILE_BOOT_DEFAULT_SIZE
     bootfs_size_mb = -1
-    if bootfs_size_str.endswith('M'):
-        bootfs_size_mb = int(bootfs_size_str.rstrip('M'))
-    elif bootfs_size_str.endswith('G'):
-        bootfs_size_mb = int(bootfs_size_str.rstrip('G')) * 1024
+    if bootfs_size_str.endswith("M"):
+        bootfs_size_mb = int(bootfs_size_str.rstrip("M"))
+    elif bootfs_size_str.endswith("G"):
+        bootfs_size_mb = int(bootfs_size_str.rstrip("G")) * 1024
     elif not bootfs_size_str.isdecimal():
-        raise Exception(f"Couldn't part bootfs target size as megabytes: {bootfs_size_str}")
+        raise Exception(
+            f"Couldn't part bootfs target size as megabytes: {bootfs_size_str}"
+        )
     else:
         bootfs_size_mb = int(bootfs_size_str)
 
@@ -167,7 +169,7 @@ def cmd_build(
     logging.info(f"Creating new file at {image_path}")
     create_img_file(image_path, f"{rootfs_size_mb + bootfs_size_mb}M")
 
-    loop_device = losetup_rootfs_image(
+    loop_device = losetup_setup_image(
         image_path, sector_size or device.get_image_sectorsize_default()
     )
 
@@ -235,7 +237,7 @@ def cmd_inspect(
 
     chroot = get_device_chroot(device.name, flavour, arch)
     image_path = get_image_path(device, flavour)
-    loop_device = losetup_rootfs_image(image_path, sector_size)
+    loop_device = losetup_setup_image(image_path, sector_size)
     partprobe(loop_device)
     mount_chroot(loop_device + "p2", loop_device + "p1", chroot)
 

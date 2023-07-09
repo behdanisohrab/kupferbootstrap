@@ -27,7 +27,7 @@ from .image import (
     dump_qhypstub,
     get_image_path,
     losetup_destroy,
-    losetup_rootfs_image,
+    losetup_setup_image,
     partprobe,
     shrink_fs,
 )
@@ -77,7 +77,7 @@ def prepare_minimal_image(source_path: str, sector_size: int) -> str:
     )
     shutil.copyfile(source_path, minimal_image_path)
 
-    loop_device = losetup_rootfs_image(minimal_image_path, sector_size)
+    loop_device = losetup_setup_image(minimal_image_path, sector_size)
     partprobe(loop_device)
     shrink_fs(loop_device, minimal_image_path, sector_size)
     losetup_destroy(loop_device)
@@ -195,7 +195,7 @@ def cmd_flash(
             raise Exception(
                 f'Flashing "{what}" with method "{method}" not supported, try no parameter or "{FASTBOOT}"'
             )
-        loop_device = losetup_rootfs_image(device_image_path, sector_size)
+        loop_device = losetup_setup_image(device_image_path, sector_size)
         if what == ABOOT:
             path = dump_aboot(f"{loop_device}p1")
             fastboot_flash(location or "boot", path, confirm=confirm)
