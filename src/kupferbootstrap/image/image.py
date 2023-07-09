@@ -36,9 +36,7 @@ from kupferbootstrap.packages.build import (
 from kupferbootstrap.version.cli import _check_kbs_version
 from kupferbootstrap.wrapper import enforce_wrap
 
-# image files need to be slightly smaller than partitions to fit
-IMG_FILE_ROOT_DEFAULT_SIZE = "1800M"
-IMG_FILE_BOOT_DEFAULT_SIZE = "500M"
+IMG_DEFAULT_SIZE_BOOT_MB = 500
 
 
 def dd_image(input: str, output: str, blocksize="1M") -> CompletedProcess:
@@ -334,20 +332,29 @@ def create_img_file(image_path: str, size_str: str):
     return image_path
 
 
-def partition_device(device: str, boot_partition_size: Optional[str] = None):
-    if boot_partition_size is None:
-        boot_partition_size = IMG_FILE_BOOT_DEFAULT_SIZE
-    if boot_partition_size and boot_partition_size[-1] in ["M", "G", "K"]:
-        boot_partition_size = f"{boot_partition_size}iB"
+def partition_device(
+    device: str,
+    sector_size: int,
+    boot_partition_size_mb: int = IMG_DEFAULT_SIZE_BOOT_MB,
+):
+    initial_offset = 1048576 // sector_size  # 2048 for 512, 256 for 4096
+    boot_partition_size: int = align_bytes(
+        boot_partition_size_mb * 1024 * 1024, 4096
+    )
     create_partition_table = ["mklabel", "msdos"]
     create_boot_partition = [
         "mkpart",
         "primary",
         "ext2",
-        "0%",
-        boot_partition_size,
+        f"{initial_offset}s",
+        f"{boot_partition_size}b",
     ]
-    create_root_partition = ["mkpart", "primary", boot_partition_size, "100%"]
+    create_root_partition = [
+        "mkpart",
+        "primary",
+        f"{bytes_to_sectors(boot_partition_size, sector_size) + initial_offset}s",
+        "100%",
+    ]
     enable_boot = ["set", "1", "boot", "on"]
     result = run_root_cmd(
         [

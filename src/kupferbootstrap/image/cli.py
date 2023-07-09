@@ -21,7 +21,7 @@ from kupferbootstrap.wrapper import enforce_wrap
 from .boot import cmd_boot
 from .flash import cmd_flash
 from .image import (
-    IMG_FILE_BOOT_DEFAULT_SIZE,
+    IMG_DEFAULT_SIZE_BOOT_MB,
     create_boot_fs,
     create_img_file,
     create_root_fs,
@@ -119,18 +119,7 @@ def cmd_build(
     rootfs_size_mb = flavour.parse_flavourinfo().rootfs_size * 1000 + int(
         profile.size_extra_mb
     )
-    bootfs_size_str = IMG_FILE_BOOT_DEFAULT_SIZE
-    bootfs_size_mb = -1
-    if bootfs_size_str.endswith("M"):
-        bootfs_size_mb = int(bootfs_size_str.rstrip("M"))
-    elif bootfs_size_str.endswith("G"):
-        bootfs_size_mb = int(bootfs_size_str.rstrip("G")) * 1024
-    elif not bootfs_size_str.isdecimal():
-        raise Exception(
-            f"Couldn't part bootfs target size as megabytes: {bootfs_size_str}"
-        )
-    else:
-        bootfs_size_mb = int(bootfs_size_str)
+    bootfs_size_mb = IMG_DEFAULT_SIZE_BOOT_MB
 
     packages = BASE_LOCAL_PACKAGES + [
         device.package.name,
@@ -160,7 +149,7 @@ def cmd_build(
         )
         build_packages(pkgbuilds, arch, try_download=not no_download_pkgs)
 
-    sector_size = sector_size or device.get_image_sectorsize()
+    sector_size = sector_size or device.get_image_sectorsize() or 512
 
     image_path = block_target or get_image_path(device, flavour.name)
 
@@ -173,7 +162,11 @@ def cmd_build(
         image_path, sector_size or device.get_image_sectorsize_default()
     )
 
-    partition_device(loop_device, boot_partition_size=bootfs_size_str)
+    partition_device(
+        loop_device,
+        sector_size=sector_size,
+        boot_partition_size_mb=bootfs_size_mb,
+    )
     partprobe(loop_device)
 
     boot_dev: str
