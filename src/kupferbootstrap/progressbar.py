@@ -4,7 +4,7 @@ import sys
 from enlighten import Counter, Manager, get_manager as _getmanager
 from typing import Hashable, Optional
 
-from config.state import config
+from .config.state import config
 
 BAR_PADDING = 25
 DEFAULT_OUTPUT = sys.stderr

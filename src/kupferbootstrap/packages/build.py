@@ -9,18 +9,18 @@ from copy import deepcopy
 from urllib.error import HTTPError
 from typing import Iterable, Iterator, Optional
 
-from binfmt.binfmt import binfmt_is_registered, binfmt_register
-from constants import CROSSDIRECT_PKGS, QEMU_BINFMT_PKGS, GCC_HOSTSPECS, ARCHES, Arch, CHROOT_PATHS, MAKEPKG_CMD
-from config.state import config
-from exec.cmd import run_cmd, run_root_cmd
-from exec.file import makedir, remove_file, symlink
-from chroot.build import get_build_chroot, BuildChroot
-from distro.distro import get_kupfer_https, get_kupfer_local, get_kupfer_repo_names
-from distro.package import RemotePackage, LocalPackage
-from distro.repo import LocalRepo
-from progressbar import BAR_PADDING, get_levels_bar
-from wrapper import check_programs_wrap, is_wrapped
-from utils import ellipsize, sha256sum
+from kupferbootstrap.binfmt.binfmt import binfmt_is_registered, binfmt_register
+from kupferbootstrap.constants import CROSSDIRECT_PKGS, QEMU_BINFMT_PKGS, GCC_HOSTSPECS, ARCHES, Arch, CHROOT_PATHS, MAKEPKG_CMD
+from kupferbootstrap.config.state import config
+from kupferbootstrap.exec.cmd import run_cmd, run_root_cmd
+from kupferbootstrap.exec.file import makedir, remove_file, symlink
+from kupferbootstrap.chroot.build import get_build_chroot, BuildChroot
+from kupferbootstrap.distro.distro import get_kupfer_https, get_kupfer_local, get_kupfer_repo_names
+from kupferbootstrap.distro.package import RemotePackage, LocalPackage
+from kupferbootstrap.distro.repo import LocalRepo
+from kupferbootstrap.progressbar import BAR_PADDING, get_levels_bar
+from kupferbootstrap.wrapper import check_programs_wrap, is_wrapped
+from kupferbootstrap.utils import ellipsize, sha256sum
 
 from .pkgbuild import discover_pkgbuilds, filter_pkgbuilds, Pkgbase, Pkgbuild, SubPkgbuild
 
