@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from .cmd import run_root_cmd
 from .file import chmod, chown, get_temp_dir, write_file
-from utils import get_gid, get_uid
+from kupferbootstrap.utils import get_gid, get_uid
 
 TEMPDIR_MODE = 0o755
 

@@ -9,13 +9,13 @@ from shlex import quote as shell_quote
 from typing import ClassVar, Iterable, Protocol, Union, Optional, Mapping
 from uuid import uuid4
 
-from config.state import config
-from constants import Arch, CHROOT_PATHS, GCC_HOSTSPECS
-from distro.distro import get_base_distro, get_kupfer_local, RepoInfo
-from exec.cmd import FileDescriptor, run_root_cmd, generate_env_cmd, flatten_shell_script, wrap_in_bash, generate_cmd_su
-from exec.file import makedir, root_makedir, root_write_file, write_file
-from generator import generate_makepkg_conf
-from utils import mount, umount, check_findmnt, log_or_exception
+from kupferbootstrap.config.state import config
+from kupferbootstrap.constants import Arch, CHROOT_PATHS, GCC_HOSTSPECS
+from kupferbootstrap.distro.distro import get_base_distro, get_kupfer_local, RepoInfo
+from kupferbootstrap.exec.cmd import FileDescriptor, run_root_cmd, generate_env_cmd, flatten_shell_script, wrap_in_bash, generate_cmd_su
+from kupferbootstrap.exec.file import makedir, root_makedir, root_write_file, write_file
+from kupferbootstrap.generator import generate_makepkg_conf
+from kupferbootstrap.utils import mount, umount, check_findmnt, log_or_exception
 
 from .helpers import BASE_CHROOT_PREFIX, BASIC_MOUNTS, base_chroot_name, make_abs_path
 

@@ -1,8 +1,8 @@
 import os
 from typing import Optional, TypedDict
 
-from config.state import config
-from constants import Arch
+from kupferbootstrap.config.state import config
+from kupferbootstrap.constants import Arch
 
 BIND_BUILD_DIRS = 'BINDBUILDDIRS'
 BASE_CHROOT_PREFIX = 'base_'

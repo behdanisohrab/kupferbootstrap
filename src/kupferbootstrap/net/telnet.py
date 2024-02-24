@@ -1,6 +1,6 @@
 import subprocess
 import click
-from wrapper import check_programs_wrap
+from kupferbootstrap.wrapper import check_programs_wrap
 
 
 @click.command(name='telnet')

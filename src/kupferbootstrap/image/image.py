@@ -9,17 +9,17 @@ from signal import pause
 from subprocess import CompletedProcess
 from typing import Optional, Union
 
-from config.state import config, Profile
-from chroot.device import DeviceChroot, get_device_chroot
-from constants import Arch, BASE_LOCAL_PACKAGES, BASE_PACKAGES, POST_INSTALL_CMDS
-from distro.distro import get_base_distro, get_kupfer_https
-from devices.device import Device, get_profile_device
-from exec.cmd import run_root_cmd, generate_cmd_su
-from exec.file import get_temp_dir, root_write_file, root_makedir, makedir
-from flavours.flavour import Flavour, get_profile_flavour
-from net.ssh import copy_ssh_keys
-from packages.build import build_enable_qemu_binfmt, build_packages, filter_pkgbuilds
-from wrapper import enforce_wrap
+from kupferbootstrap.config.state import config, Profile
+from kupferbootstrap.chroot.device import DeviceChroot, get_device_chroot
+from kupferbootstrap.constants import Arch, BASE_LOCAL_PACKAGES, BASE_PACKAGES, POST_INSTALL_CMDS
+from kupferbootstrap.distro.distro import get_base_distro, get_kupfer_https
+from kupferbootstrap.devices.device import Device, get_profile_device
+from kupferbootstrap.exec.cmd import run_root_cmd, generate_cmd_su
+from kupferbootstrap.exec.file import get_temp_dir, root_write_file, root_makedir, makedir
+from kupferbootstrap.flavours.flavour import Flavour, get_profile_flavour
+from kupferbootstrap.net.ssh import copy_ssh_keys
+from kupferbootstrap.packages.build import build_enable_qemu_binfmt, build_packages, filter_pkgbuilds
+from kupferbootstrap.wrapper import enforce_wrap
 
 # image files need to be slightly smaller than partitions to fit
 IMG_FILE_ROOT_DEFAULT_SIZE = "1800M"

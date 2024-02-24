@@ -3,7 +3,7 @@ import os
 
 from typing import Optional
 
-from constants import Arch, ARCHES
+from kupferbootstrap.constants import Arch, ARCHES
 
 from .binfmt import binfmt_unregister, binfmt_is_registered
 

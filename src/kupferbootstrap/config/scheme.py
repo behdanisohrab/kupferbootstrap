@@ -3,8 +3,8 @@ from __future__ import annotations
 from munch import Munch
 from typing import Any, Optional, Mapping, Union
 
-from dictscheme import DictScheme
-from constants import Arch
+from kupferbootstrap.dictscheme import DictScheme
+from kupferbootstrap.constants import Arch
 
 
 class SparseProfile(DictScheme):

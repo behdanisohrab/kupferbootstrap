@@ -4,9 +4,9 @@ import logging
 from json import dumps as json_dump
 from typing import Optional
 
-from config.cli import resolve_profile_field
-from config.state import config
-from utils import color_mark_selected, colors_supported
+from kupferbootstrap.config.cli import resolve_profile_field
+from kupferbootstrap.config.state import config
+from kupferbootstrap.utils import color_mark_selected, colors_supported
 
 from .flavour import get_flavours, get_flavour
 

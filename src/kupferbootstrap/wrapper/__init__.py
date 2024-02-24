@@ -3,9 +3,9 @@ import logging
 
 from typing import Optional, Sequence, Union
 
-from config.state import config
-from constants import Arch
-from utils import programs_available
+from kupferbootstrap.config.state import config
+from kupferbootstrap.constants import Arch
+from kupferbootstrap.utils import programs_available
 from .docker import DockerWrapper
 from .wrapper import Wrapper
 

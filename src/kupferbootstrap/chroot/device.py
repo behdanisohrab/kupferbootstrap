@@ -3,12 +3,12 @@ import os
 
 from typing import ClassVar, Optional
 
-from config.state import config
-from constants import Arch, BASE_PACKAGES
-from distro.repo import RepoInfo
-from distro.distro import get_kupfer_local, get_kupfer_https
-from exec.file import get_temp_dir, makedir, root_makedir
-from utils import check_findmnt
+from kupferbootstrap.config.state import config
+from kupferbootstrap.constants import Arch, BASE_PACKAGES
+from kupferbootstrap.distro.repo import RepoInfo
+from kupferbootstrap.distro.distro import get_kupfer_local, get_kupfer_https
+from kupferbootstrap.exec.file import get_temp_dir, makedir, root_makedir
+from kupferbootstrap.utils import check_findmnt
 
 from .base import BaseChroot
 from .build import BuildChroot

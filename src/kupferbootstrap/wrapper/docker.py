@@ -4,8 +4,8 @@ import pathlib
 import subprocess
 import sys
 
-from config.state import config
-from exec.file import makedir
+from kupferbootstrap.config.state import config
+from kupferbootstrap.exec.file import makedir
 
 from .wrapper import Wrapper, WRAPPER_PATHS
 

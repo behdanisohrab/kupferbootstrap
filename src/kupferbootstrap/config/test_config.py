@@ -7,9 +7,9 @@ import toml
 from tempfile import mktemp, gettempdir as get_system_tempdir
 from typing import Any, Optional
 
-from config.profile import PROFILE_DEFAULTS
-from config.scheme import Config, Profile
-from config.state import CONFIG_DEFAULTS, ConfigStateHolder
+from kupferbootstrap.config.profile import PROFILE_DEFAULTS
+from kupferbootstrap.config.scheme import Config, Profile
+from kupferbootstrap.config.state import CONFIG_DEFAULTS, ConfigStateHolder
 
 
 def get_filename():

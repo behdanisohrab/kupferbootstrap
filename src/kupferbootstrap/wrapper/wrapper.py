@@ -5,9 +5,9 @@ import pathlib
 
 from typing import Optional, Protocol
 
-from config.state import config
-from config.state import dump_file as dump_config_file
-from constants import CHROOT_PATHS, WRAPPER_ENV_VAR
+from kupferbootstrap.config.state import config
+from kupferbootstrap.config.state import dump_file as dump_config_file
+from kupferbootstrap.constants import CHROOT_PATHS, WRAPPER_ENV_VAR
 
 WRAPPER_PATHS = CHROOT_PATHS | {
     'ccache': '/ccache',

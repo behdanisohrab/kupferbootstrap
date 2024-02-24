@@ -5,9 +5,9 @@ import tarfile
 
 from typing import Generic, TypeVar
 
-from config.state import config
-from exec.file import get_temp_dir
-from utils import download_file
+from kupferbootstrap.config.state import config
+from kupferbootstrap.exec.file import get_temp_dir
+from kupferbootstrap.utils import download_file
 
 from .package import BinaryPackage, LocalPackage, RemotePackage
 

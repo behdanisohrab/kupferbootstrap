@@ -2,11 +2,11 @@ import click
 import os
 import logging
 
-from config.state import config
-from constants import CHROOT_PATHS
-from exec.file import remove_file
-from packages.cli import cmd_clean as cmd_clean_pkgbuilds
-from wrapper import enforce_wrap
+from kupferbootstrap.config.state import config
+from kupferbootstrap.constants import CHROOT_PATHS
+from kupferbootstrap.exec.file import remove_file
+from kupferbootstrap.packages.cli import cmd_clean as cmd_clean_pkgbuilds
+from kupferbootstrap.wrapper import enforce_wrap
 
 PATHS = list(CHROOT_PATHS.keys())
 

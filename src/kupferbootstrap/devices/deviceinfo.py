@@ -7,9 +7,9 @@ import os
 
 from typing import Mapping, Optional
 
-from config.state import config
-from constants import Arch
-from dictscheme import DictScheme
+from kupferbootstrap.config.state import config
+from kupferbootstrap.constants import Arch
+from kupferbootstrap.dictscheme import DictScheme
 
 PMOS_ARCHES_OVERRIDES: dict[str, Arch] = {
     "armv7": 'armv7h',

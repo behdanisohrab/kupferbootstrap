@@ -1,8 +1,8 @@
 import click
 import logging
 
-from exec.cmd import run_root_cmd
-from wrapper import check_programs_wrap
+from kupferbootstrap.exec.cmd import run_root_cmd
+from kupferbootstrap.wrapper import check_programs_wrap
 
 from .ssh import run_ssh_command
 

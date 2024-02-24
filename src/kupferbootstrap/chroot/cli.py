@@ -4,9 +4,9 @@ import os
 
 from typing import Optional
 
-from config.state import config
-from wrapper import enforce_wrap
-from devices.device import get_profile_device
+from kupferbootstrap.config.state import config
+from kupferbootstrap.wrapper import enforce_wrap
+from kupferbootstrap.devices.device import get_profile_device
 
 from .abstract import Chroot
 from .base import get_base_chroot

@@ -6,16 +6,16 @@ import os
 from glob import glob
 from typing import Iterable, Optional
 
-from config.state import config
-from constants import Arch, ARCHES, SRCINFO_FILE, SRCINFO_INITIALISED_FILE, SRCINFO_METADATA_FILE, SRCINFO_TARBALL_FILE, SRCINFO_TARBALL_URL
-from exec.cmd import run_cmd, shell_quote, CompletedProcess
-from exec.file import get_temp_dir, makedir, remove_file
-from devices.device import get_profile_device
-from distro.distro import get_kupfer_local, get_kupfer_url, get_kupfer_repo_names
-from distro.package import LocalPackage
-from net.ssh import run_ssh_command, scp_put_files
-from utils import download_file, git, sha256sum
-from wrapper import check_programs_wrap, enforce_wrap
+from kupferbootstrap.config.state import config
+from kupferbootstrap.constants import Arch, ARCHES, SRCINFO_FILE, SRCINFO_INITIALISED_FILE, SRCINFO_METADATA_FILE, SRCINFO_TARBALL_FILE, SRCINFO_TARBALL_URL
+from kupferbootstrap.exec.cmd import run_cmd, shell_quote, CompletedProcess
+from kupferbootstrap.exec.file import get_temp_dir, makedir, remove_file
+from kupferbootstrap.devices.device import get_profile_device
+from kupferbootstrap.distro.distro import get_kupfer_local, get_kupfer_url, get_kupfer_repo_names
+from kupferbootstrap.distro.package import LocalPackage
+from kupferbootstrap.net.ssh import run_ssh_command, scp_put_files
+from kupferbootstrap.utils import download_file, git, sha256sum
+from kupferbootstrap.wrapper import check_programs_wrap, enforce_wrap
 
 from .build import build_packages_by_paths, init_prebuilts
 from .pkgbuild import discover_pkgbuilds, filter_pkgbuilds, get_pkgbuild_dirs, init_pkgbuilds

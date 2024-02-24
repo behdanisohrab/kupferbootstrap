@@ -4,13 +4,13 @@ import click
 
 from typing import Optional
 
-from config.state import config
-from constants import FLASH_PARTS, FASTBOOT, JUMPDRIVE, JUMPDRIVE_VERSION
-from exec.file import makedir
-from devices.device import get_profile_device
-from flavours.flavour import get_profile_flavour
-from flavours.cli import profile_option
-from wrapper import enforce_wrap
+from kupferbootstrap.config.state import config
+from kupferbootstrap.constants import FLASH_PARTS, FASTBOOT, JUMPDRIVE, JUMPDRIVE_VERSION
+from kupferbootstrap.exec.file import makedir
+from kupferbootstrap.devices.device import get_profile_device
+from kupferbootstrap.flavours.flavour import get_profile_flavour
+from kupferbootstrap.flavours.cli import profile_option
+from kupferbootstrap.wrapper import enforce_wrap
 
 from .fastboot import fastboot_boot, fastboot_erase
 from .image import get_device_name, losetup_rootfs_image, get_image_path, dump_aboot, dump_lk2nd

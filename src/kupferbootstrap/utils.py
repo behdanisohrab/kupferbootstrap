@@ -14,7 +14,7 @@ from dateutil.parser import parse as parsedate
 from shutil import which
 from typing import Any, Generator, IO, Optional, Union, Sequence
 
-from exec.cmd import run_cmd, run_root_cmd
+from .exec.cmd import run_cmd, run_root_cmd
 
 _programs_available = dict[str, bool]()
 

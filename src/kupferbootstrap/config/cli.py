@@ -4,10 +4,10 @@ import logging
 from copy import deepcopy
 from typing import Any, Callable, Iterable, Mapping, Optional, Union
 
-from devices.device import get_devices, sanitize_device_name
-from flavours.flavour import get_flavours
-from utils import color_bold, colors_supported, color_mark_selected
-from wrapper import execute_without_exit
+from kupferbootstrap.devices.device import get_devices, sanitize_device_name
+from kupferbootstrap.flavours.flavour import get_flavours
+from kupferbootstrap.utils import color_bold, colors_supported, color_mark_selected
+from kupferbootstrap.wrapper import execute_without_exit
 
 from .scheme import Profile
 from .profile import PROFILE_EMPTY, PROFILE_DEFAULTS, resolve_profile_attr, SparseProfile

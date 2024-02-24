@@ -8,15 +8,15 @@ import os
 from joblib import Parallel, delayed
 from typing import Iterable, Optional
 
-from config.state import config, ConfigStateHolder
-from constants import Arch
-from distro.distro import get_kupfer_repo_names
-from distro.package import PackageInfo
-from exec.file import remove_file
-from logger import setup_logging
-from utils import git, git_get_branch
-from wrapper import check_programs_wrap
-from typehelpers import TypeAlias
+from kupferbootstrap.config.state import config, ConfigStateHolder
+from kupferbootstrap.constants import Arch
+from kupferbootstrap.distro.distro import get_kupfer_repo_names
+from kupferbootstrap.distro.package import PackageInfo
+from kupferbootstrap.exec.file import remove_file
+from kupferbootstrap.logger import setup_logging
+from kupferbootstrap.utils import git, git_get_branch
+from kupferbootstrap.wrapper import check_programs_wrap
+from kupferbootstrap.typehelpers import TypeAlias
 
 from .srcinfo_cache import SrcinfoMetaFile
 

@@ -1,7 +1,7 @@
 import click
 import logging
 
-from exec.cmd import run_cmd, CompletedProcess
+from kupferbootstrap.exec.cmd import run_cmd, CompletedProcess
 from typing import Optional
 
 

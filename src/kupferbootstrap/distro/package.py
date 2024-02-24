@@ -5,7 +5,7 @@ from shutil import copyfileobj
 from typing import Optional, Union
 from urllib.request import urlopen
 
-from exec.file import get_temp_dir, makedir
+from kupferbootstrap.exec.file import get_temp_dir, makedir
 
 
 class PackageInfo:

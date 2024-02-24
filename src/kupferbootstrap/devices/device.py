@@ -3,13 +3,13 @@ import os
 
 from typing import Optional
 
-from config.state import config
-from constants import Arch, ARCHES
-from dictscheme import DictScheme
-from distro.distro import get_kupfer_local
-from distro.package import LocalPackage
-from packages.pkgbuild import Pkgbuild, _pkgbuilds_cache, discover_pkgbuilds, get_pkgbuild_by_path, init_pkgbuilds
-from utils import read_files_from_tar, color_str
+from kupferbootstrap.config.state import config
+from kupferbootstrap.constants import Arch, ARCHES
+from kupferbootstrap.dictscheme import DictScheme
+from kupferbootstrap.distro.distro import get_kupfer_local
+from kupferbootstrap.distro.package import LocalPackage
+from kupferbootstrap.packages.pkgbuild import Pkgbuild, _pkgbuilds_cache, discover_pkgbuilds, get_pkgbuild_by_path, init_pkgbuilds
+from kupferbootstrap.utils import read_files_from_tar, color_str
 
 from .deviceinfo import DEFAULT_IMAGE_SECTOR_SIZE, DeviceInfo, parse_deviceinfo
 
@@ -72,7 +72,7 @@ class Device(DictScheme):
     def parse_deviceinfo(self, try_download: bool = True, lazy: bool = True) -> DeviceInfo:
         if not lazy or 'deviceinfo' not in self or self.deviceinfo is None:
             # avoid import loop
-            from packages.build import check_package_version_built
+            from kupferbootstrap.packages.build import check_package_version_built
             is_built = check_package_version_built(self.package, self.arch, try_download=try_download)
             if not is_built:
                 raise Exception(f"device package {self.package.name} for device {self.name} couldn't be acquired!")

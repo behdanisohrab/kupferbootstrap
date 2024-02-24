@@ -5,13 +5,13 @@ import logging
 
 from typing import Optional
 
-from constants import FLASH_PARTS, LOCATIONS, FASTBOOT, JUMPDRIVE
-from exec.cmd import run_root_cmd
-from exec.file import get_temp_dir
-from devices.device import get_profile_device
-from flavours.flavour import get_profile_flavour
-from flavours.cli import profile_option
-from wrapper import enforce_wrap
+from kupferbootstrap.constants import FLASH_PARTS, LOCATIONS, FASTBOOT, JUMPDRIVE
+from kupferbootstrap.exec.cmd import run_root_cmd
+from kupferbootstrap.exec.file import get_temp_dir
+from kupferbootstrap.devices.device import get_profile_device
+from kupferbootstrap.flavours.flavour import get_profile_flavour
+from kupferbootstrap.flavours.cli import profile_option
+from kupferbootstrap.wrapper import enforce_wrap
 
 from .fastboot import fastboot_flash
 from .image import dd_image, dump_aboot, dump_lk2nd, dump_qhypstub, get_image_path, losetup_destroy, losetup_rootfs_image, partprobe, shrink_fs

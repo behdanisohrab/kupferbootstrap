@@ -5,10 +5,10 @@ import logging
 
 from typing import Optional
 
-from chroot.abstract import Chroot
-from constants import Arch, QEMU_ARCHES
-from exec.cmd import run_root_cmd, CompletedProcess
-from utils import mount
+from kupferbootstrap.chroot.abstract import Chroot
+from kupferbootstrap.constants import Arch, QEMU_ARCHES
+from kupferbootstrap.exec.cmd import run_root_cmd, CompletedProcess
+from kupferbootstrap.utils import mount
 
 
 def binfmt_info(chroot: Optional[Chroot] = None):

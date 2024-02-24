@@ -6,10 +6,10 @@ from glob import glob
 from shutil import rmtree
 from typing import ClassVar
 
-from constants import Arch
-from exec.cmd import run_root_cmd
-from exec.file import makedir, root_makedir
-from config.state import config
+from kupferbootstrap.constants import Arch
+from kupferbootstrap.exec.cmd import run_root_cmd
+from kupferbootstrap.exec.file import makedir, root_makedir
+from kupferbootstrap.config.state import config
 
 from .abstract import Chroot, get_chroot
 from .helpers import base_chroot_name
