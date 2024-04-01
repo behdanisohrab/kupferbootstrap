@@ -50,6 +50,7 @@ CONFIG_DEFAULTS_DICT = {
         "images": os.path.join("%cache_dir%", "images"),
         "ccache": os.path.join("%cache_dir%", "ccache"),
         "rust": os.path.join("%cache_dir%", "rust"),
+        "gpg": os.path.join("%cache_dir%", "gpg"),
     },
     "profiles": {
         "current": "default",

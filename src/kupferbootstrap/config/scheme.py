@@ -67,6 +67,7 @@ class PathsSection(DictScheme):
     images: str
     ccache: str
     rust: str
+    gpg: str
 
 
 class ProfilesSection(DictScheme):

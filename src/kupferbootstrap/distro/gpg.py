@@ -24,7 +24,6 @@ class Fingerprints(TypedDict):
     repo: str
 
 
-
 def get_gpg_creation_script(
     key_name: str = KUPFER_DEFAULT_NAME,
     email: str = KUFER_DEFAULT_EMAIL,
@@ -52,16 +51,40 @@ Expire-Date: 0
 """
 
 
-def create_secret_key(location: str, *, gpg_binary: str = "gpg", **creation_args):
+def create_secret_key(
+    location: str, *, gpg_binary: str = "gpg", **creation_args
+):
     makedir(os.path.dirname(location))
     temp_dir = get_temp_dir()
     script_file = os.path.join(temp_dir, "__gpg_creation_script")
     write_file(script_file, content=get_gpg_creation_script(**creation_args))
-    run_cmd([gpg_binary, *GPG_ARGS, "--homedir", temp_dir, "--generate-key", script_file], capture_output=True).check_returncode()  # type: ignore[union-attr]
-    res = run_cmd([gpg_binary, *GPG_ARGS, "--homedir", temp_dir, "--armor", "--export-secret-keys"], capture_output=True)
+    run_cmd(
+        [
+            gpg_binary,
+            *GPG_ARGS,
+            "--homedir",
+            temp_dir,
+            "--generate-key",
+            script_file,
+        ],
+        capture_output=True,
+    ).check_returncode()  # type: ignore[union-attr]
+    res = run_cmd(
+        [
+            gpg_binary,
+            *GPG_ARGS,
+            "--homedir",
+            temp_dir,
+            "--armor",
+            "--export-secret-keys",
+        ],
+        capture_output=True,
+    )
     assert isinstance(res, CompletedProcess)
     if not (res.stdout and res.stdout.strip()):
-        raise Exception(f"Failed to get secret GPG key from stdout: {res.stdout=}\n{res.stderr=}")
+        raise Exception(
+            f"Failed to get secret GPG key from stdout: {res.stdout=}\n{res.stderr=}"
+        )
     logging.debug(f"Writing GPG private key to {location}")
     write_file(location, content=res.stdout, mode="600")
 
@@ -72,24 +95,36 @@ def import_gpg_key(
     *,
     gpg_binary: str = "gpg",
 ):
-    res = run_cmd([gpg_binary, "--homedir", gpgdir, *GPG_ARGS, "--import", key_file], capture_output=True)
+    res = run_cmd(
+        [gpg_binary, "--homedir", gpgdir, *GPG_ARGS, "--import", key_file],
+        capture_output=True,
+    )
     assert isinstance(res, CompletedProcess)
     res.check_returncode()
 
 
 def detect_key_id(location: str, gpg_binary: str = "gpg"):
-    res = run_cmd([gpg_binary, *GPG_ARGS, "--with-colons", "--show-keys", location], capture_output=True)
+    res = run_cmd(
+        [gpg_binary, *GPG_ARGS, "--with-colons", "--show-keys", location],
+        capture_output=True,
+    )
     assert isinstance(res, CompletedProcess)
     if res.returncode:
-        raise Exception(f"Failed to scan {location} for a gpg key id:\n{res.stdout=}\n\n{res.stderr=}")
+        raise Exception(
+            f"Failed to scan {location} for a gpg key id:\n{res.stdout=}\n\n{res.stderr=}"
+        )
     text = res.stdout.decode().strip()
     for line in text.split("\n"):
         if line.startswith("fpr:"):
             fp: str = line.rstrip(":").rsplit(":")[-1]
             if not fp or not fp.isalnum():
-                raise Exception(f"Failed to detect GPG fingerprint fron line {line}")
+                raise Exception(
+                    f"Failed to detect GPG fingerprint fron line {line}"
+                )
             return fp.strip()
-    raise Exception(f"GPG Fingerprint line (fpr:) not found in GPG stdout: {text!r}")
+    raise Exception(
+        f"GPG Fingerprint line (fpr:) not found in GPG stdout: {text!r}"
+    )
 
 
 def ensure_gpg_initialised(
@@ -107,13 +142,17 @@ def ensure_gpg_initialised(
     for key_type, key_file in {"repo": repo_key, "pkg": pkg_key}.items():
         if not os.path.exists(key_file):
             key_name = f"Kupfer Local {names[key_type]}"
-            logging.info(f"Creating new GPG key for {key_name!r} <{email}> at {key_file!r}")
+            logging.info(
+                f"Creating new GPG key for {key_name!r} <{email}> at {key_file!r}"
+            )
             create_secret_key(key_file, key_name=key_name)
             import_gpg_key(key_file, gpg_binary=gpg_binary, gpgdir=gpgdir)
         fingerprints[key_type] = detect_key_id(key_file)  # type: ignore[literal-required]
     pkg_fp = fingerprints["pkg"]
     repo_fp = fingerprints["repo"]
-    logging.debug(f"Ensuring package build GPG key {pkg_fp!r} is signed by repo key {repo_fp}")
+    logging.debug(
+        f"Ensuring package build GPG key {pkg_fp!r} is signed by repo key {repo_fp}"
+    )
     res = run_cmd(
         [
             gpg_binary,
@@ -132,9 +171,12 @@ def ensure_gpg_initialised(
     )
     assert isinstance(res, CompletedProcess)
     if res.returncode:
-        raise Exception(f"Failed to sign package GPG key {pkg_fp!r} with repo key {repo_fp!r}:\n{res.stdout=}\n{res.stderr=}")
+        raise Exception(
+            f"Failed to sign package GPG key {pkg_fp!r} with repo key {repo_fp!r}:\n{res.stdout=}\n{res.stderr=}"
+        )
     logging.debug("GPG setup done")
     return fingerprints
+
 
 def init_keys(*kargs, lazy: bool = True, **kwargs) -> None:
     if lazy and config.runtime.gpg_initialized:
