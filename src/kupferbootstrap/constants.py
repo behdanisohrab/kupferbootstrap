@@ -63,7 +63,6 @@ KEYRINGS_LOCAL_KEY = "local_keyring"
 KEYRING_REMOTE_NAME = "kupfer-keyring"
 KEYRINGS_LOCAL_NAME = KEYRING_REMOTE_NAME + "-local"
 
-
 ALARM_REPOS = {
     "core": "http://mirror.archlinuxarm.org/$arch/$repo",
     "extra": "http://mirror.archlinuxarm.org/$arch/$repo",
@@ -84,8 +83,8 @@ BASE_DISTROS: dict[DistroArch, dict[str, Union[dict[str, str], list[str]]]] = {
         },
         KEYRINGS_KEY: ["archlinux-keyring"],
     },
-    "aarch64": ALARM_DISTRO,
-    "armv7h": ALARM_DISTRO,
+    "aarch64": ALARM_DISTRO.copy(),
+    "armv7h": ALARM_DISTRO.copy(),
 }
 
 COMPILE_ARCHES: dict[Arch, str] = {
@@ -156,6 +155,7 @@ CHROOT_PATHS = {
     "packages": "/packages",
     "pkgbuilds": "/pkgbuilds",
     "images": "/images",
+    "gpg": "/gpg",
 }
 
 WRAPPER_TYPES = [
