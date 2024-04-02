@@ -552,11 +552,15 @@ def setup_build_chroot(
     add_kupfer_repos: bool = True,
     clean_chroot: bool = False,
     repo: Optional[dict[str, Pkgbuild]] = None,
+    try_download: bool = True,
 ) -> BuildChroot:
     assert config.runtime.arch
     if arch != config.runtime.arch:
         build_enable_qemu_binfmt(
-            arch, repo=repo or discover_pkgbuilds(), lazy=False
+            arch,
+            repo=repo or discover_pkgbuilds(),
+            try_download=try_download,
+            lazy=False,
         )
     init_prebuilts(arch)
     chroot = get_build_chroot(arch, add_kupfer_repos=add_kupfer_repos)
@@ -637,6 +641,7 @@ def build_package(
     clean_chroot: bool = False,
     build_user: str = "kupfer",
     repo: Optional[dict[str, Pkgbuild]] = None,
+    try_download: bool = False,
 ):
     makepkg_compile_opts = ["--holdver"]
     makepkg_conf_path = "etc/makepkg.conf"
@@ -659,6 +664,7 @@ def build_package(
         extra_packages=deps,
         clean_chroot=clean_chroot,
         repo=repo,
+        try_download=try_download,
     )
     assert config.runtime.arch
     native_chroot = target_chroot
@@ -671,6 +677,7 @@ def build_package(
             extra_packages=["base-devel"] + CROSSDIRECT_PKGS,
             clean_chroot=clean_chroot,
             repo=repo,
+            try_download=try_download,
         )
     if not package.mode:
         logging.warning(
@@ -978,6 +985,7 @@ def build_packages(
                 enable_ccache=enable_ccache,
                 clean_chroot=clean_chroot,
                 repo=repo,
+                try_download=try_download,
             )
             files += add_package_to_repo(package, arch)
             updated_repos.add(package.repo)
@@ -1039,7 +1047,8 @@ def build_enable_qemu_binfmt(
     repo: Optional[dict[str, Pkgbuild]] = None,
     lazy: bool = True,
     native_chroot: Optional[BuildChroot] = None,
-):
+    try_download: bool = True,
+) -> None:
     """
     Build and enable qemu-user-static, binfmt and crossdirect
     Specify lazy=False to force building the packages.
@@ -1081,7 +1090,7 @@ def build_enable_qemu_binfmt(
         packages,
         native,
         repo=repo,
-        try_download=True,
+        try_download=try_download,
         enable_crosscompile=False,
         enable_crossdirect=False,
         enable_ccache=False,
