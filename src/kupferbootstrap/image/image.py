@@ -134,7 +134,6 @@ def shrink_fs(loop_device: str, file: str, sector_size: int):
         ),  # type: ignore
         stdin=subprocess.PIPE,
     )
-    assert child_proccess.stdin is not None
     child_proccess.stdin.write(
         "\n".join(
             [  # type: ignore
@@ -555,7 +554,7 @@ def cmd_build(
     packages_extra = BASE_PACKAGES + profile.pkgs_include
 
     if arch != config.runtime.arch:
-        build_enable_qemu_binfmt(arch)
+        build_enable_qemu_binfmt(arch, try_download=not no_download_pkgs)
 
     if local_repos and build_pkgs:
         logging.info("Making sure all packages are built")
