@@ -30,6 +30,8 @@ CONFIG_DEFAULTS_DICT = {
         "crosscompile": True,
         "crossdirect": True,
         "threads": 0,
+        "sign_pkgs": True,
+        "sign_repos": False,
     },
     "pkgbuilds": {
         "git_repo": "https://gitlab.com/kupfer/packages/pkgbuilds.git",
@@ -71,6 +73,9 @@ CONFIG_RUNTIME_DEFAULTS: RuntimeConfiguration = RuntimeConfiguration.fromDict(
         "uid": None,
         "progress_bars": None,
         "colors": None,
+        "gpg_initialized": False,
+        "gpg_pkg_key": None,
+        "gpg_repo_key": None,
     }
 )
 
