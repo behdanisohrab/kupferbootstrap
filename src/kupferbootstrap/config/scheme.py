@@ -44,6 +44,8 @@ class BuildSection(DictScheme):
     crosscompile: bool
     crossdirect: bool
     threads: int
+    sign_pkgs: bool
+    sign_repos: bool
 
 
 class PkgbuildsSection(DictScheme):
@@ -160,6 +162,9 @@ class RuntimeConfiguration(DictScheme):
     uid: Optional[int]
     progress_bars: Optional[bool]
     colors: Optional[bool]
+    gpg_initialized: bool
+    gpg_pkg_key: Optional[str]
+    gpg_repo_key: Optional[str]
 
 
 class ConfigLoadState(DictScheme):
