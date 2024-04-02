@@ -28,6 +28,7 @@ from kupferbootstrap.distro.distro import (
     get_kupfer_local,
     get_kupfer_repo_names,
 )
+from kupferbootstrap.distro.gpg import init_keys, GPG_HOME_DIR
 from kupferbootstrap.distro.package import RemotePackage, LocalPackage
 from kupferbootstrap.distro.repo import LocalRepo
 from kupferbootstrap.progressbar import BAR_PADDING, get_levels_bar
@@ -251,6 +252,14 @@ def add_file_to_repo(
         )
         if remove_original:
             remove_file(file_path)
+        sig_file = "{file_path}.sig"
+        if os.path.exists(sig_file):
+            shutil.copy(
+                sig_file,
+                repo_dir,
+            )
+            if remove_original:
+                remove_file(sig_file)
 
     # clean up same name package from pacman cache
     cache_file = os.path.join(pacman_cache_dir, file_name)
@@ -778,6 +787,15 @@ def build_package(
         "--skippgpcheck",
         *makepkg_compile_opts,
     ]
+    if config.file.build.sign_pkgs:
+        logging.debug(
+            "Package signing requested; adding makepkg args and GNUPGHOME env var"
+        )
+        init_keys(config.get_path("gpg"), lazy=True)
+        assert config.runtime.gpg_pkg_key
+        build_cmd.extend(["--sign", "--key", config.runtime.gpg_pkg_key])
+        env["GNUPGHOME"] = os.path.join(CHROOT_PATHS["gpg"], GPG_HOME_DIR)
+        target_chroot.mount_gpg()
     logging.debug(f"Building: Running {build_cmd}")
     result = build_root.run_cmd(
         build_cmd,
