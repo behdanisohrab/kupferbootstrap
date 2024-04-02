@@ -343,8 +343,12 @@ class Chroot(AbstractChroot):
             )
         else:
             inner_cmd = wrap_in_bash(script, flatten_result=False)
+
         cmd = flatten_shell_script(
-            ["chroot", self.path] + env_cmd + inner_cmd, shell_quote_items=True
+            ["unshare", "--fork", "--pid", "chroot", self.path]
+            + env_cmd
+            + inner_cmd,
+            shell_quote_items=True,
         )
 
         return run_root_cmd(
