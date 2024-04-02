@@ -1,3 +1,4 @@
+import atexit
 import logging
 import os
 import subprocess
@@ -12,6 +13,7 @@ from kupferbootstrap.constants import (
     CHROOT_PATHS,
 )
 from kupferbootstrap.distro.distro import get_kupfer_local
+from kupferbootstrap.distro.gpg import GPG_HOME_DIR
 from kupferbootstrap.exec.cmd import run_root_cmd
 from kupferbootstrap.exec.file import (
     makedir,
@@ -215,6 +217,33 @@ class BuildChroot(Chroot):
                 )
             )
         return results
+
+    def mount_gpg(
+        self, fail_if_mounted: bool = False, schedule_gpg_kill: bool = True
+    ) -> str:
+        res = self.mount(
+            absolute_source=config.get_path("gpg"),
+            relative_destination=CHROOT_PATHS["gpg"].lstrip("/"),
+            fail_if_mounted=fail_if_mounted,
+        )
+        if schedule_gpg_kill:
+            atexit.register(self.kill_gpg_agent)
+        return res
+
+    def get_gpg_home(self, host_path: bool = False) -> str:
+        gpg_home = os.path.join(CHROOT_PATHS["gpg"].GPG_HOME_DIR)
+        if host_path:
+            gpg_home = self.get_path(gpg_home)
+        return gpg_home
+
+    def kill_gpg_agent(self) -> subprocess.CompletedProcess:
+        res = self.run_cmd(
+            ["timeout", "2s", "gpgconf", "--kill", "gpg-agent"],
+            inner_env={"GNUPGHOME": self.get_gpg_home()},
+        )
+        logging.debug(
+            f"GPG agent killed: {res.returncode=}, {res.stdout=}, {res.stderr}"
+        )
 
 
 def get_build_chroot(
