@@ -334,8 +334,11 @@ def create_img_file(image_path: str, size_str: str):
     return image_path
 
 
-def partition_device(device: str):
-    boot_partition_size = "100MiB"
+def partition_device(device: str, boot_partition_size: Optional[str] = None):
+    if boot_partition_size is None:
+        boot_partition_size = IMG_FILE_BOOT_DEFAULT_SIZE
+    if boot_partition_size and boot_partition_size[-1] in ["M", "G", "K"]:
+        boot_partition_size = f"{boot_partition_size}iB"
     create_partition_table = ["mklabel", "msdos"]
     create_boot_partition = [
         "mkpart",
@@ -414,7 +417,7 @@ def install_rootfs(
     use_local_repos: bool,
     profile: Profile,
 ):
-    user = profile["username"] or "kupfer"
+    user = profile.username or "kupfer"
     chroot = get_device_chroot(
         device=get_device_name(device),
         flavour=flavour.name,
@@ -430,7 +433,7 @@ def install_rootfs(
     chroot.activate()
     chroot.create_user(
         user=user,
-        password=profile["password"],
+        password=profile.password,
     )
     chroot.add_sudo_config(
         config_name="wheel", privilegee="%wheel", password_required=True
@@ -446,7 +449,7 @@ def install_rootfs(
             extra_repos=get_kupfer_https(arch).repos,
             in_chroot=True,
         ),
-        "etc/hostname": profile["hostname"] or "kupfer",
+        "etc/hostname": profile.hostname or "kupfer",
     }
     for target, content in files.items():
         root_write_file(os.path.join(chroot.path, target.lstrip("/")), content)
