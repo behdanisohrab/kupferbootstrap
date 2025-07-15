@@ -170,7 +170,12 @@ def is_zstd(data):
     # Check the frame descriptor block size
     if len(data) < 8:
         return False
-    frame_size = data[4] & 0x7F | (data[5] & 0x7F) << 7 | (data[6] & 0x7F) << 14 | (data[7] & 0x07) << 21
+    frame_size = (
+        data[4] & 0x7F
+        | (data[5] & 0x7F) << 7
+        | (data[6] & 0x7F) << 14
+        | (data[7] & 0x07) << 21
+    )
     if frame_size < 1 or frame_size > 1 << 31:
         return False
     # Check the frame descriptor block for the checksum
@@ -185,22 +190,27 @@ def decompress_if_zstd(stream):
     if it is compressed with the zstd algorithm.
     """
     if isinstance(stream, str):
-        stream = open(stream, 'rb')
+        stream = open(stream, "rb")
     data = stream.peek(18)[:18]
     if not is_zstd(data):
         logging.debug(f"{data=} Not zstd, skipping")
         return tarfile.open(fileobj=stream)
     logging.debug(f"Decompressing {stream=}")
     import zstandard as zstd
+
     dctx = zstd.ZstdDecompressor()
-    return tarfile.open(fileobj=dctx.stream_reader(stream, read_size=4096), mode='r|')
+    return tarfile.open(
+        fileobj=dctx.stream_reader(stream, read_size=4096), mode="r|"
+    )
 
 
 def open_tar(tar_file: str) -> tarfile.TarFile:
     return decompress_if_zstd(tar_file)
 
 
-def read_files_from_tar(tar_file: str, files: Sequence[str]) -> Generator[tuple[str, IO], None, None]:
+def read_files_from_tar(
+    tar_file: str, files: Sequence[str]
+) -> Generator[tuple[str, IO], None, None]:
     assert os.path.exists(tar_file)
     with open_tar(tar_file) as index:
         for path in files:

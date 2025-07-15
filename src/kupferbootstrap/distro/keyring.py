@@ -27,9 +27,9 @@ PKG_KEYRING_FOLDER = "usr/share/pacman/keyrings/"
 
 
 class DistroType(Enum):
-    BASE = auto
-    LOCAL = auto
-    REMOTE = auto
+    BASE = auto()
+    LOCAL = auto()
+    REMOTE = auto()
 
 
 KEYRING_LOCATIONS: dict[DistroType, str] = {
@@ -74,13 +74,15 @@ def init_keyring_gpg_dir(
         remove_file(gpg_dir)
         exists = False
     lazy = lazy and exists
-    makedir(gpg_dir)
+    if not lazy:
+        run_cmd([get_pacman_key_binary(), "--init", "--gpgdir", gpg_dir])
     results = {}
     for name, val in keyring_dists.items():
         dist_dir, dist_changed = val
         if lazy and not dist_changed:
             results[name] = False
             continue
+        logging.info(f"Importing dir {dist_dir} into {gpg_dir}")
         import_dist_keyring(gpg_dir, dist_dir)
         results[name] = True
     return results
@@ -91,12 +93,9 @@ def import_dist_keyring(
     dist_dir: str,
 ) -> CompletedProcess:
     assert gpg_dir and dist_dir and config.runtime.script_source_dir
-    pacman_key = os.path.join(
-        config.runtime.script_source_dir, "bin", "pacman-key-user"
-    )
     r = run_cmd(
         [
-            pacman_key,
+            get_pacman_key_binary(),
             "--populate-from",
             dist_dir,
             "--populate",
@@ -136,6 +135,7 @@ def init_keyring_dist_dir(
     elif distro_type == DistroType.REMOTE:
         pkg_names = repo_config.get(KEYRINGS_KEY, None) or []
         distro = get_kupfer_https(arch, scan=False)
+    logging.debug(f"Acquiring keyrings from {distro}: {pkg_names}")
     dist_pkgs, changed = acquire_dist_pkgs(pkg_names, distro, base_dir)
     if (
         lazy and dist_pkgs and not changed and os.path.exists(dist_dir)
@@ -194,6 +194,7 @@ def acquire_dist_pkgs(
 
 
 def extract_keyring_pkg(pkg_path: str, dest_path: str):
+    makedir(dest_path)
     extract_files_from_tar_generator(
         read_files_from_tar_recursive(pkg_path, PKG_KEYRING_FOLDER),
         dest_path,
@@ -217,3 +218,9 @@ def get_keyring_dist_path(base_dir: str) -> str:
 
 def get_keyring_gpg_path(base_dir: str) -> str:
     return os.path.join(base_dir, KEYRING_GPG_DIR)
+
+
+def get_pacman_key_binary() -> str:
+    return os.path.join(
+        config.runtime.script_source_dir, "bin", "pacman-key-user"
+    )

@@ -106,10 +106,13 @@ class ReposConfigFile(DictScheme):
         return super().update(*kargs, allow_extra=allow_extra, **kwargs)  # type: ignore[misc]
 
     @staticmethod
-    def parse_config(path: str) -> ReposConfigFile:
+    def parse_config(
+        path: str, insert_defaults: bool = True
+    ) -> ReposConfigFile:
+        defaults = REPOS_CONFIG_DEFAULTS_DICT if insert_defaults else {}
         try:
             with open(path, "r") as fd:
-                data = yaml.safe_load(fd)
+                data = defaults | yaml.safe_load(fd)
             data["_path"] = path
             data["_checksum"] = sha256sum(path)
             return ReposConfigFile(data, validate=True)
@@ -147,12 +150,12 @@ BASE_DISTRO_DEFAULTS = {
     OPTIONS_KEY: None,
 }
 
-REPOS_CONFIG_DEFAULT = ReposConfigFile(
+REPOS_CONFIG_DEFAULTS_DICT = ReposConfigFile(
     {
         "_path": "__DEFAULTS__",
         "_checksum": None,
         REMOTEURL_KEY: KUPFER_HTTPS,
-        KEYRINGS_KEY: [],
+        KEYRINGS_KEY: [KEYRING_REMOTE_NAME],
         KEYRINGS_LOCAL_KEY: KEYRINGS_LOCAL_NAME,
         REPOS_KEY: {
             "kupfer_local": REPO_DEFAULTS | {LOCALONLY_KEY: True},
@@ -170,6 +173,7 @@ REPOS_CONFIG_DEFAULT = ReposConfigFile(
         },
     }
 )
+REPOS_CONFIG_DEFAULT = ReposConfigFile(REPOS_CONFIG_DEFAULTS_DICT)
 
 _current_config = None
 
