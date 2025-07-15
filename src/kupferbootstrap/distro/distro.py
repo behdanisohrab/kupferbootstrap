@@ -18,6 +18,7 @@ from .repo import BinaryPackageType, RepoInfo, Repo, LocalRepo, RemoteRepo
 from .repo_config import (
     AbstrRepoConfig,
     BaseDistro,
+    REMOTEURL_KEY,
     ReposConfigFile,
     REPOS_CONFIG_DEFAULT,
     get_repo_config as _get_repo_config,
@@ -177,7 +178,7 @@ def get_kupfer_repo_names(local) -> list[str]:
 def get_RepoInfo(
     arch: Arch, repo_config: AbstrRepoConfig, default_url: Optional[str]
 ) -> RepoInfo:
-    url = repo_config.remote_url or default_url
+    url = repo_config.get(REMOTEURL_KEY, None) or default_url
     if isinstance(url, dict):
         if arch not in url and not default_url:
             raise Exception(
@@ -210,7 +211,9 @@ def get_base_distro(
                 repo_config.get("options", None) or {}
             ) | {"SigLevel": "Never"}
         repos[repo] = get_RepoInfo(
-            arch, repo_config, default_url=distro_config.remote_url
+            arch,
+            repo_config,
+            default_url=distro_config.get(REMOTEURL_KEY, None),
         )
 
     distro = RemoteDistro(arch=arch, repo_infos=repos, scan=False)
@@ -237,7 +240,7 @@ def get_kupfer_distro(
     if location == DistroLocation.REMOTE:
         remote = True
         cache = _kupfer_https
-        default_url = repo_config.remote_url or KUPFER_HTTPS
+        default_url = repo_config.get(REMOTEURL_KEY, None) or KUPFER_HTTPS
         repos = {
             repo: get_RepoInfo(arch, conf, default_url)
             for repo, conf in repo_config.repos.items()
