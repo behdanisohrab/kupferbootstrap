@@ -4,7 +4,7 @@ import os
 import stat
 import subprocess
 
-from shutil import rmtree
+from shutil import copyfile, rmtree
 from tempfile import mkdtemp
 from typing import Optional, Union
 
@@ -79,14 +79,17 @@ def chmod(
             raise Exception(f"Failed to set mode of '{path}' to '{chmod}'")
 
 
-def root_check_exists(path):
+copy_file = copyfile
+
+
+def root_check_exists(path: str):
     return (
         os.path.exists(path)
         or run_root_cmd(["[", "-e", path, "]"]).returncode == 0
     )
 
 
-def root_check_is_dir(path):
+def root_check_is_dir(path: str):
     return os.path.isdir(path) or run_root_cmd(["[", "-d", path, "]"])
 
 
