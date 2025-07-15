@@ -83,8 +83,9 @@ class LocalPackage(BinaryPackage):
 
 
 class RemotePackage(BinaryPackage):
-
-    def acquire(self, dest_dir: Optional[str] = None, filename: Optional[str] = None) -> str:
+    def acquire(
+        self, dest_dir: Optional[str] = None, filename: Optional[str] = None
+    ) -> str:
         assert self.resolved_url and ".pkg.tar." in self.resolved_url
         url = f"{self.resolved_url}"
         assert url
