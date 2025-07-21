@@ -1,16 +1,18 @@
 import atexit
 import json
+import logging
 import os
 import re
 import subprocess
-import logging
 from subprocess import CompletedProcess
 from typing import Optional, Union
 
-from kupferbootstrap.config.state import config, Profile
+from kupferbootstrap.chroot.build import BuildChroot, get_build_chroot
 from kupferbootstrap.chroot.device import DeviceChroot, get_device_chroot
+from kupferbootstrap.config.state import config, Profile
 from kupferbootstrap.constants import (
     Arch,
+    LUKS_MAPPER_DEFAULT,
     POST_INSTALL_CMDS,
 )
 from kupferbootstrap.distro.distro import get_base_distro, get_kupfer_https
@@ -23,6 +25,11 @@ from kupferbootstrap.exec.file import (
 )
 from kupferbootstrap.flavours.flavour import Flavour
 from kupferbootstrap.net.ssh import copy_ssh_keys
+from kupferbootstrap.utils import programs_available
+
+from .cryptsetup import is_luks, get_luks_offset, luks_close, luks_open
+
+MAPPER_DIR = "/dev/mapper/"
 
 IMG_DEFAULT_SIZE_BOOT_MB = 500
 
@@ -64,17 +71,16 @@ def get_fs_size(partition: str) -> tuple[int, int]:
         blocks_cmd.stdout.decode("utf-8") if blocks_cmd.stdout else ""
     )
     try:
-        re_blocks = re.search(
-            "\\nBlock count:[ ]+([0-9]+)\\n",
-            blocks_text,
-            flags=re.MULTILINE,
+        fs_blocks = int(
+            re.search(
+                "\\nBlock count:[ ]+([0-9]+)\\n",
+                blocks_text,
+                flags=re.MULTILINE,
+            ).group(1)  # type: ignore[union-attr]
         )
-        assert re_blocks, "Block output should contain block count"
-        fs_blocks = int(re_blocks.group(1))
-
-        re_blocksize = re.search("\\nBlock size:[ ]+([0-9]+)\\n", blocks_text)
-        assert re_blocksize, "Block output should contain block size"
-        fs_block_size = int(re_blocksize.group(1))
+        fs_block_size = int(
+            re.search("\\nBlock size:[ ]+([0-9]+)\\n", blocks_text).group(1)  # type: ignore[union-attr]
+        )
     except Exception as ex:
         logging.debug(f"dumpe2fs stdout:\n  {blocks_text}")
         logging.debug(f"dumpe2fs stderr:\n: {blocks_cmd.stderr}")
@@ -92,25 +98,45 @@ def align_bytes(size_bytes: int, alignment: int = 4096) -> int:
     return size_bytes
 
 
-def shrink_fs(loop_device: str, file: str, sector_size: int):
+def shrink_fs(
+    loop_device: str,
+    file: str,
+    sector_size: int,
+    encrypted: Optional[bool] = None,
+    encryption_password: Optional[str] = None,
+    crypt_mapper=LUKS_MAPPER_DEFAULT,
+):
     partprobe(loop_device)
     root_partition = f"{loop_device}p2"
-    logging.debug(f"Checking filesystem at {loop_device}p2")
-    result = run_root_cmd(["e2fsck", "-fy", f"{loop_device}p2"])
+    root_partition_fs = root_partition
+    if encrypted in [None, True]:
+        root_partition_fs, native_chroot, encrypted = resolve_rootfs_crypt(
+            root_partition,
+            fail_on_unencrypted=bool(encrypted),
+            crypt_mapper=crypt_mapper,
+            password=encryption_password,
+        )
+    logging.debug(f"Checking filesystem at {root_partition_fs}")
+    result = run_root_cmd(["e2fsck", "-fy", root_partition_fs])
     if result.returncode > 2:
         # https://man7.org/linux/man-pages/man8/e2fsck.8.html#EXIT_CODE
         raise Exception(
-            f"Failed to e2fsck {loop_device}p2 with exit code {result.returncode}"
+            f"Failed to e2fsck {root_partition_fs} with exit code {result.returncode}"
         )
 
-    logging.info(f"Shrinking filesystem at {loop_device}p2")
-    result = run_root_cmd(["resize2fs", "-M", f"{loop_device}p2"])
+    logging.info(f"Shrinking filesystem at {root_partition_fs}")
+    result = run_root_cmd(["resize2fs", "-M", root_partition_fs])
     if result.returncode != 0:
-        raise Exception(f"Failed to resize2fs {loop_device}p2")
+        raise Exception(f"Failed to resize2fs {root_partition_fs}")
 
-    logging.debug(f"Reading size of shrunken filesystem on {loop_device}p2")
-    fs_blocks, fs_block_size = get_fs_size(f"{loop_device}p2")
+    logging.debug(
+        f"Reading size of shrunken filesystem on {root_partition_fs}"
+    )
+    fs_blocks, fs_block_size = get_fs_size(root_partition_fs)
     sectors = bytes_to_sectors(fs_blocks * fs_block_size, sector_size)
+    logging.debug(
+        f"shrunken FS length is {fs_blocks} blocks * {fs_block_size} bytes = {sectors} bytes"
+    )
 
     _, image_size = find_end_sector(loop_device, root_partition, sector_size)
     if image_size == -1:
@@ -118,8 +144,31 @@ def shrink_fs(loop_device: str, file: str, sector_size: int):
             f"Failed to find pre-repartition size of {loop_device}"
         )
 
+    if encrypted:
+        if sectors > image_size:
+            raise Exception(
+                "Shrunk FS size allegedly larger than the image itself; this is probably "
+                f"a kupferbootstrap parsing bug. shrunk partition end={sectors}, image size={image_size}, {sector_size=}"
+            )
+        old_sectors = sectors
+        luks_offset, luks_sector_size = get_luks_offset(
+            crypt_mapper, native_chroot
+        )
+        # luks_offset_bytes = align_bytes((luks_offset + 1) * luks_sector_size, sector_size)
+        luks_offset_normalized = bytes_to_sectors(
+            luks_offset * luks_sector_size, sector_size
+        )
+        logging.debug(
+            f"Discovered LUKS attrs: {luks_offset=}, {luks_sector_size=}, {luks_offset_normalized=}"
+        )
+        luks_close(crypt_mapper, native_chroot)
+        sectors += luks_offset_normalized + 1024
+        logging.debug(
+            f"Increasing sectors from {old_sectors} to {sectors} ({sectors - old_sectors}) to leave space for the LUKS header"
+        )
+
     logging.info(
-        f"Shrinking partition at {loop_device}p2 to {sectors} sectors ({sectors * sector_size} bytes)"
+        f"Shrinking partition at {root_partition} to {sectors} {sector_size}b sectors ({sectors * sector_size} bytes)"
     )
     child_proccess = subprocess.Popen(
         generate_cmd_su(
@@ -152,7 +201,7 @@ def shrink_fs(loop_device: str, file: str, sector_size: int):
         partprobe(loop_device)
     if returncode > 1:
         raise Exception(
-            f"Failed to shrink partition size of {loop_device}p2 with fdisk"
+            f"Failed to shrink partition size of {root_partition} with fdisk"
         )
 
     partprobe(loop_device).check_returncode()
@@ -279,16 +328,73 @@ def losetup_setup_image(image_path: str, sector_size: int) -> str:
     return loop_device
 
 
-def mount_chroot(rootfs_source: str, boot_src: str, chroot: DeviceChroot):
-    logging.debug(f"Mounting {rootfs_source} at {chroot.path}")
+def resolve_rootfs_crypt(
+    rootfs_source: str,
+    password: Optional[str] = None,
+    crypt_mapper: str = LUKS_MAPPER_DEFAULT,
+    native_chroot: Optional[BuildChroot] = None,
+    fail_on_unencrypted: bool = True,
+) -> tuple[str, Optional[BuildChroot], bool]:
+    assert config.runtime.arch
+    is_encrypted = False
+    if not (native_chroot or programs_available(["blkid"])):
+        native_chroot = get_build_chroot(
+            config.runtime.arch, packages=["base", "util-linux"]
+        )
+    if is_luks(rootfs_source, native_chroot=native_chroot):
+        if not (native_chroot or programs_available(["cryptsetup"])):
+            native_chroot = get_build_chroot(
+                config.runtime.arch,
+                packages=["base", "cryptsetup", "util-linux"],
+            )
+        luks_open(
+            rootfs_source,
+            crypt_mapper,
+            password=password,
+            native_chroot=native_chroot,
+        )
+        rootfs_source = f"{MAPPER_DIR}{crypt_mapper}"
+        is_encrypted = True
+    elif fail_on_unencrypted:
+        hint = ""
+        if rootfs_source.startswith(MAPPER_DIR):
+            hint = (
+                f" HINT: path starts with {MAPPER_DIR!r}, probably already a decrypted volume."
+                " This is likely a kupferbootstrap bug."
+            )
+        raise Exception(
+            f"Error: {rootfs_source!r} is not an encrypted LUKS volume.{hint}"
+        )
+    return rootfs_source, native_chroot, is_encrypted
 
-    chroot.mount_rootfs(rootfs_source)
-    assert os.path.ismount(chroot.path)
 
-    root_makedir(chroot.get_path("boot"))
+def mount_chroot(
+    rootfs_source: str,
+    boot_src: str,
+    device_chroot: DeviceChroot,
+    encrypted: Optional[bool] = None,
+    password: Optional[str] = None,
+    native_chroot: Optional[BuildChroot] = None,
+    crypt_mapper: str = LUKS_MAPPER_DEFAULT,
+):
+    if encrypted is not False:
+        rootfs_source, native_chroot, encrypted = resolve_rootfs_crypt(
+            rootfs_source,
+            native_chroot=native_chroot,
+            crypt_mapper=crypt_mapper,
+            fail_on_unencrypted=bool(encrypted),
+            password=password,
+        )
 
-    logging.debug(f"Mounting {boot_src} at {chroot.path}/boot")
-    chroot.mount(boot_src, "/boot", options=["defaults"])
+    logging.debug(f"Mounting {rootfs_source} at {device_chroot.path}")
+
+    device_chroot.mount_rootfs(rootfs_source)
+    assert os.path.ismount(device_chroot.path)
+
+    root_makedir(device_chroot.get_path("boot"))
+
+    logging.debug(f"Mounting {boot_src} at {device_chroot.path}/boot")
+    device_chroot.mount(boot_src, "/boot", options=["defaults"])
 
 
 def dump_file_from_image(
@@ -427,6 +533,7 @@ def install_rootfs(
     packages: list[str],
     use_local_repos: bool,
     profile: Profile,
+    encrypted: bool,
 ):
     user = profile.username or "kupfer"
     chroot = get_device_chroot(
@@ -437,7 +544,16 @@ def install_rootfs(
         use_local_repos=use_local_repos,
     )
 
-    mount_chroot(rootfs_device, bootfs_device, chroot)
+    # rootfs_device must be passed the crypt_mapper if encrypted is True
+    if encrypted:
+        assert rootfs_device.startswith(MAPPER_DIR)
+
+    mount_chroot(
+        rootfs_device,
+        bootfs_device,
+        chroot,
+        encrypted=False,  # rootfs_device is already the crypt_mapper
+    )
 
     chroot.mount_pacman_cache()
     chroot.initialize()

@@ -17,6 +17,8 @@ class SparseProfile(DictScheme):
     username: Optional[str]
     password: Optional[str]
     size_extra_mb: Optional[Union[str, int]]
+    encryption: Optional[bool]
+    encryption_password: Optional[str]
 
     def __repr__(self):
         return f"{type(self)}{dict.__repr__(self.toDict())}"

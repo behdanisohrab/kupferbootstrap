@@ -6,7 +6,11 @@ from signal import pause
 from typing import Optional
 
 from kupferbootstrap.config.state import config, Profile
-from kupferbootstrap.constants import BASE_LOCAL_PACKAGES, BASE_PACKAGES
+from kupferbootstrap.constants import (
+    BASE_LOCAL_PACKAGES,
+    BASE_PACKAGES,
+    LUKS_MAPPER_DEFAULT,
+)
 from kupferbootstrap.devices.device import get_profile_device
 from kupferbootstrap.exec.file import makedir
 from kupferbootstrap.flavours.flavour import get_profile_flavour
@@ -19,6 +23,13 @@ from kupferbootstrap.version.cli import _check_kbs_version
 from kupferbootstrap.wrapper import enforce_wrap
 
 from .boot import cmd_boot
+from .cryptsetup import (
+    encryption_option,
+    get_cryptmapper_path,
+    luks_close,
+    luks_create,
+    luks_open,
+)
 from .flash import cmd_flash
 from .image import (
     IMG_DEFAULT_SIZE_BOOT_MB,
@@ -91,6 +102,7 @@ sectorsize_option = click.option(
     default=False,
     is_flag=True,
 )
+@encryption_option
 @sectorsize_option
 def cmd_build(
     profile_name: Optional[str] = None,
@@ -100,6 +112,9 @@ def cmd_build(
     block_target: Optional[str] = None,
     sector_size: Optional[int] = None,
     skip_part_images: bool = False,
+    encryption: Optional[bool] = None,
+    encryption_password: Optional[str] = None,
+    encryption_mapper: str = LUKS_MAPPER_DEFAULT,
 ):
     """
     Build a device image.
@@ -122,11 +137,20 @@ def cmd_build(
     )
     bootfs_size_mb = IMG_DEFAULT_SIZE_BOOT_MB
 
+    if encryption is None:
+        encryption = profile.encryption
+
     packages = BASE_LOCAL_PACKAGES + [
         device.package.name,
         flavour.pkgbuild.name,
     ]
     packages_extra = BASE_PACKAGES + profile.pkgs_include
+
+    if encryption:
+        packages_extra += [
+            "cryptsetup",
+            "util-linux",
+        ]  # TODO: select osk-sdl here somehow
 
     if arch != config.runtime.arch:
         build_enable_qemu_binfmt(arch)
@@ -178,6 +202,7 @@ def cmd_build(
 
     boot_dev: str
     root_dev: str
+    root_dev_raw: str
     loop_boot = loop_device + "p1"
     loop_root = loop_device + "p2"
     if skip_part_images:
@@ -193,8 +218,29 @@ def cmd_build(
             f"{rootfs_size_mb * UNIT_MB}",
         )
 
-    create_boot_fs(boot_dev)
+    root_dev_raw = root_dev
+
+    if encryption:
+        encryption_password = (
+            encryption_password or profile.encryption_password
+        )
+        if not encryption_password:
+            encryption_password = click.prompt(
+                "Please enter your encryption password (input hidden)",
+                hide_input=True,
+                confirmation_prompt=True,
+            )
+        luks_create(root_dev, password=encryption_password)
+        luks_open(
+            root_dev,
+            mapper_name=encryption_mapper,
+            password=encryption_password,
+        )
+        root_dev = get_cryptmapper_path(encryption_mapper)
+
+    assert os.path.exists(root_dev)
     create_root_fs(root_dev)
+    create_boot_fs(boot_dev)
 
     install_rootfs(
         root_dev,
@@ -205,14 +251,17 @@ def cmd_build(
         list(set(packages) | set(packages_extra)),
         local_repos,
         profile,
+        encrypted=bool(encryption),
     )
+    if encryption:
+        luks_close(mapper_name=encryption_mapper)
 
     if not skip_part_images:
         logging.info("Copying partition image files into full image:")
         logging.info(f"Block-copying /boot to {image_path}")
         dd_image(input=boot_dev, output=loop_boot).check_returncode()
         logging.info(f"Block-copying rootfs to {image_path}")
-        dd_image(input=root_dev, output=loop_root).check_returncode()
+        dd_image(input=root_dev_raw, output=loop_root).check_returncode()
 
     logging.info(f"Done! Image saved to {image_path}")
 
@@ -220,17 +269,22 @@ def cmd_build(
 @cmd_image.command(name="inspect")
 @click.option("--shell", "-s", is_flag=True)
 @sectorsize_option
+@encryption_option
+@click.option("--use-local-repos", "-l", is_flag=True)
 @click.argument("profile", required=False)
 def cmd_inspect(
     profile: Optional[str] = None,
     shell: bool = False,
     sector_size: Optional[int] = None,
+    use_local_repos: bool = False,
+    encryption: Optional[bool] = None,
 ):
     """Loop-mount the device image for inspection."""
     config.enforce_profile_device_set()
     config.enforce_profile_flavour_set()
     enforce_wrap()
     _check_kbs_version(init_pkgbuilds=True)
+    profile_conf = config.get_profile(profile)
     device = get_profile_device(profile)
     arch = device.arch
     flavour = get_profile_flavour(profile).name
@@ -240,7 +294,12 @@ def cmd_inspect(
     image_path = get_image_path(device, flavour)
     loop_device = losetup_setup_image(image_path, sector_size)
     partprobe(loop_device)
-    mount_chroot(loop_device + "p2", loop_device + "p1", chroot)
+    mount_chroot(
+        loop_device + "p2",
+        loop_device + "p1",
+        chroot,
+        password=profile_conf.encryption_password,
+    )
 
     logging.info(f"Inspect the rootfs image at {chroot.path}")
 
