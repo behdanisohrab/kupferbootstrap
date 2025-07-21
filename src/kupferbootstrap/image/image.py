@@ -106,6 +106,7 @@ def align_bytes(size_bytes: int, alignment: int = 4096) -> int:
 
 def shrink_fs(loop_device: str, file: str, sector_size: int):
     partprobe(loop_device)
+    root_partition = f"{loop_device}p2"
     logging.debug(f"Checking filesystem at {loop_device}p2")
     result = run_root_cmd(["e2fsck", "-fy", f"{loop_device}p2"])
     if result.returncode > 2:
@@ -122,6 +123,12 @@ def shrink_fs(loop_device: str, file: str, sector_size: int):
     logging.debug(f"Reading size of shrunken filesystem on {loop_device}p2")
     fs_blocks, fs_block_size = get_fs_size(f"{loop_device}p2")
     sectors = bytes_to_sectors(fs_blocks * fs_block_size, sector_size)
+
+    _, image_size = find_end_sector(loop_device, root_partition, sector_size)
+    if image_size == -1:
+        raise Exception(
+            f"Failed to find pre-repartition size of {loop_device}"
+        )
 
     logging.info(
         f"Shrinking partition at {loop_device}p2 to {sectors} sectors ({sectors * sector_size} bytes)"
@@ -162,26 +169,14 @@ def shrink_fs(loop_device: str, file: str, sector_size: int):
 
     partprobe(loop_device).check_returncode()
 
-    logging.debug(f"Finding end sector of partition at {loop_device}p2")
-    result = run_root_cmd(
-        ["fdisk", "-b", str(sector_size), "-l", loop_device],
-        capture_output=True,
-    )
-    if result.returncode != 0:
-        print(result.stdout)
-        print(result.stderr)
-        raise Exception(f"Failed to fdisk -l {loop_device}")
+    end_sector, _ = find_end_sector(loop_device, root_partition, sector_size)
+    if end_sector == -1:
+        raise Exception(f"Failed to find end sector of {root_partition}")
 
-    end_sector = 0
-    for line in result.stdout.decode("utf-8").split("\n"):
-        if line.startswith(f"{loop_device}p2"):
-            parts = list(filter(lambda part: part != "", line.split(" ")))
-            end_sector = int(parts[2])
-
-    if end_sector == 0:
-        raise Exception(f"Failed to find end sector of {loop_device}p2")
-
-    end_size = align_bytes((end_sector + 1) * sector_size, 4096)
+    if end_sector > image_size:
+        logging.warning(f"Clipping sectors ({end_sector}) to {image_size=}")
+        end_sector = image_size
+    end_size = align_bytes((end_sector + 1024) * sector_size, 4096 * 4)
 
     logging.debug(
         f"({end_sector} + 1) sectors * {sector_size} bytes/sector = {end_size} bytes"
@@ -191,6 +186,30 @@ def shrink_fs(loop_device: str, file: str, sector_size: int):
     if result.returncode != 0:
         raise Exception(f"Failed to truncate {file}")
     partprobe(loop_device)
+
+
+def find_end_sector(
+    device: str, partition: str, sector_size: int
+) -> tuple[int, int]:
+    """Return (last_sector_index, sector_count) of a partition on a device, returns (-1, -1) if not found"""
+    logging.debug(f"Finding end sector of partition at {partition}")
+    result = run_root_cmd(
+        ["fdisk", "-b", str(sector_size), "-l", device], capture_output=True
+    )
+    if result.returncode != 0:
+        print(result.stdout)
+        print(result.stderr)
+        raise Exception(f"Failed to fdisk -l {device}")
+
+    end_sector = -1
+    num_sectors = -1
+    for line in result.stdout.decode("utf-8").split("\n"):
+        if line.startswith(partition):
+            parts = list(filter(lambda part: part != "", line.split(" ")))
+            end_sector = int(parts[2])
+            num_sectors = int(parts[3])
+
+    return end_sector, num_sectors
 
 
 def losetup_destroy(loop_device):
@@ -346,13 +365,13 @@ def partition_device(
         "mkpart",
         "primary",
         "ext2",
-        f"{initial_offset}s",
-        f"{boot_partition_size}b",
+        f"{initial_offset + 1}s",
+        f"{bytes_to_sectors(boot_partition_size, sector_size) + initial_offset}s",
     ]
     create_root_partition = [
         "mkpart",
         "primary",
-        f"{bytes_to_sectors(boot_partition_size, sector_size) + initial_offset}s",
+        f"{bytes_to_sectors(boot_partition_size, sector_size) + initial_offset + 1}s",
         "100%",
     ]
     enable_boot = ["set", "1", "boot", "on"]

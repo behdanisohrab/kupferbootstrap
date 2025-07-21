@@ -22,6 +22,7 @@ from .boot import cmd_boot
 from .flash import cmd_flash
 from .image import (
     IMG_DEFAULT_SIZE_BOOT_MB,
+    align_bytes,
     create_boot_fs,
     create_img_file,
     create_root_fs,
@@ -156,7 +157,13 @@ def cmd_build(
     makedir(os.path.dirname(image_path))
 
     logging.info(f"Creating new file at {image_path}")
-    create_img_file(image_path, f"{rootfs_size_mb + bootfs_size_mb}M")
+    UNIT_MB = 1024**2
+    total_img_size = (
+        align_bytes(bootfs_size_mb * UNIT_MB, 4096)
+        + align_bytes(rootfs_size_mb * UNIT_MB, 4096)
+        + (16 * 4096 * 1024)
+    )
+    create_img_file(image_path, f"{total_img_size}")
 
     loop_device = losetup_setup_image(
         image_path, sector_size or device.get_image_sectorsize_default()
@@ -182,7 +189,8 @@ def cmd_build(
             get_image_path(device, flavour, "boot"), f"{bootfs_size_mb}M"
         )
         root_dev = create_img_file(
-            get_image_path(device, flavour, "root"), f"{rootfs_size_mb - 200}M"
+            get_image_path(device, flavour, "root"),
+            f"{rootfs_size_mb * UNIT_MB}",
         )
 
     create_boot_fs(boot_dev)
@@ -202,9 +210,9 @@ def cmd_build(
     if not skip_part_images:
         logging.info("Copying partition image files into full image:")
         logging.info(f"Block-copying /boot to {image_path}")
-        dd_image(input=boot_dev, output=loop_boot)
+        dd_image(input=boot_dev, output=loop_boot).check_returncode()
         logging.info(f"Block-copying rootfs to {image_path}")
-        dd_image(input=root_dev, output=loop_root)
+        dd_image(input=root_dev, output=loop_root).check_returncode()
 
     logging.info(f"Done! Image saved to {image_path}")
 
