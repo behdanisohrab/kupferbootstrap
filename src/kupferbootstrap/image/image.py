@@ -38,7 +38,7 @@ from kupferbootstrap.wrapper import enforce_wrap
 
 # image files need to be slightly smaller than partitions to fit
 IMG_FILE_ROOT_DEFAULT_SIZE = "1800M"
-IMG_FILE_BOOT_DEFAULT_SIZE = "90M"
+IMG_FILE_BOOT_DEFAULT_SIZE = "500M"
 
 
 def dd_image(input: str, output: str, blocksize="1M") -> CompletedProcess:
