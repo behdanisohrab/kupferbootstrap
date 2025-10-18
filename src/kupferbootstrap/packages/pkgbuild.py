@@ -439,10 +439,14 @@ def parse_pkgbuild(
         if line.startswith("pkgbase"):
             base_package.name = splits[1]
         elif line.startswith("pkgname"):
-            current = SubPkgbuild(splits[1], base_package)
-            assert isinstance(base_package.subpackages, list)
-            base_package.subpackages.append(current)
-            if current.name != base_package.name:
+            pkg_name = splits[1]
+            if pkg_name == base_package.name:
+                # Re-entering the base package section — switch current pointer back
+                current = base_package
+            else:
+                current = SubPkgbuild(pkg_name, base_package)
+                assert isinstance(base_package.subpackages, list)
+                base_package.subpackages.append(current)
                 multi_pkgs = True
         elif line.startswith("pkgver"):
             current.pkgver = splits[1]
@@ -482,8 +486,12 @@ def parse_pkgbuild(
         logging.debug(
             f" Split package detected: {base_package.name}: {results}"
         )
+    if multi_pkgs or not results:
+        assert base_package.name not in [p.name for p in results]
+        results.append(base_package)
 
     base_package.update_version()
+    final_results: list[Pkgbuild] = []
     for pkg in results:
         assert isinstance(pkg, Pkgbuild)
         pkg.update_version()
@@ -491,16 +499,22 @@ def parse_pkgbuild(
             raise Exception(
                 f"Subpackage malformed! Versions differ! base: {base_package}, subpackage: {pkg}"
             )
-        if isinstance(pkg, SubPkgbuild):
-            if pkg.depends is None:
-                pkg.depends = base_package.depends
-            if pkg.makedepends is None:
-                pkg.makedepends = base_package.makedepends
-            if pkg.replaces is None:
-                pkg.replaces = base_package.replaces
-            if pkg.provides is None:
-                pkg.provides = base_package.provides
-    return results
+        if not isinstance(pkg, SubPkgbuild):
+            assert isinstance(pkg, Pkgbase)
+            pkg = SubPkgbuild(pkg.name, base_package)
+            base_package.subpackages.append(pkg)
+            final_results.insert(0, pkg)
+        else:
+            final_results.append(pkg)
+        if pkg.depends is None:
+            pkg.depends = base_package.depends
+        if pkg.makedepends is None:
+            pkg.makedepends = base_package.makedepends
+        if pkg.replaces is None:
+            pkg.replaces = base_package.replaces
+        if pkg.provides is None:
+            pkg.provides = base_package.provides
+    return final_results
 
 
 _pkgbuilds_cache = dict[str, Pkgbuild]()
@@ -586,6 +600,11 @@ def discover_pkgbuilds(
     )
 
     results = []
+
+    def _path_tuple(path: str, **kwargs) -> tuple[str, list[Pkgbuild]]:
+        p = get_pkgbuild_by_path(path, **kwargs)
+        return path, p
+
     if parallel:
         paths_filtered = paths
         backend = "threading"
@@ -593,16 +612,20 @@ def discover_pkgbuilds(
         chunks = Parallel(
             n_jobs=multiprocessing.cpu_count() * 4, backend=backend
         )(
-            delayed(get_pkgbuild_by_path)(path, lazy=lazy, _config=pass_config)
+            delayed(_path_tuple)(path, lazy=lazy, _config=pass_config)
             for path in paths_filtered
         )
     else:
-        chunks = (get_pkgbuild_by_path(path, lazy=lazy) for path in paths)
+        chunks = (_path_tuple(path, lazy=lazy) for path in paths)
 
     if repositories is None:
         _pkgbuilds_paths.clear()
     # one list of packages per path
-    for pkglist in chunks:
+    for path, pkglist in chunks:
+        if not pkglist:
+            raise Exception(
+                f"Failed to parse PKGBUILD at {path=}: result was empty"
+            )
         _pkgbuilds_paths[pkglist[0].path] = pkglist
         results += pkglist
 
