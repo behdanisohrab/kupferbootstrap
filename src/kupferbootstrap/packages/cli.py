@@ -3,9 +3,10 @@ import json
 import logging
 import os
 
+from dataclasses import asdict
 from functools import wraps
 from glob import glob
-from typing import Callable, Iterable, Optional, TextIO, Unpack
+from typing import Any, Callable, Iterable, Literal, Optional, TextIO, Unpack
 from typing_extensions import TypedDict
 
 from kupferbootstrap.config.state import config
@@ -42,7 +43,10 @@ from .pkgbuild import (
     filter_pkgbuilds,
     get_pkgbuild_dirs,
     init_pkgbuilds,
+    Pkgbase,
+    SubPkgbuild,
 )
+
 
 SRCINFO_CACHE_FILES = [
     SRCINFO_FILE,
@@ -485,7 +489,12 @@ def cmd_clean(
 
 
 @cmd_packages.command(name="list")
-def cmd_list():
+@click.option(
+    "-f", "--format", type=click.Choice(["csv", "json"]), default="csv"
+)
+def cmd_list(
+    format: Literal["csv", "json"] = "csv",
+):
     "List information about available source packages (PKGBUILDs)"
     pkgdir = os.path.join(
         config.get_path("pkgbuilds"), get_kupfer_repo_names(local=False)[0]
@@ -495,16 +504,32 @@ def cmd_list():
             f"PKGBUILDs seem not to be initialised yet: {pkgdir} doesn't exist!\n"
             f"Try running `kupferbootstrap packages init` first!"
         )
+
     check_programs_wrap(["git", "makepkg", "pacman"])
     _check_kbs_version(init_pkgbuilds=False)
     packages = discover_pkgbuilds()
     logging.info(f"Done! {len(packages)} Pkgbuilds:")
+    reprs: list[str | dict[str, Any]] = []
+
     for name in sorted(packages.keys()):
-        p = packages[name]
-        print(
+        p: Pkgbase | SubPkgbuild = packages[name]
+
+        if format == "json":
+            # null relations to avoid recursion loops
+            for relation_attr in ("subpackages", "pkgbase"):
+                if getattr(p, relation_attr, None):
+                    setattr(p, relation_attr, None)
+            reprs.append(asdict(p))
+            continue
+        reprs.append(
             f"name: {p.name}; ver: {p.version}; mode: {p.mode}; crossdirect: {p.crossdirect} provides: {p.provides}; replaces: {p.replaces};"
             f"local_depends: {p.local_depends}; depends: {p.depends}"
         )
+    if format == "json":
+        print(json.dumps(reprs, indent=2))
+        return
+    for r in reprs:
+        print(r)
 
 
 @cmd_packages.command(name="plan")
