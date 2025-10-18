@@ -5,6 +5,7 @@ import logging
 import multiprocessing
 import os
 
+from dataclasses import dataclass
 from joblib import Parallel, delayed
 from typing import Iterable, Optional
 
@@ -177,6 +178,7 @@ def get_version_specs(
     return specs
 
 
+@dataclass(init=False, repr=False)
 class Pkgbuild(PackageInfo):
     name: str
     version: str
@@ -234,6 +236,9 @@ class Pkgbuild(PackageInfo):
         self.description = ""
         self.sources_refreshed = sources_refreshed
         self.srcinfo_cache = srcinfo_cache
+
+    def __hash__(self) -> int:
+        return str(self).__hash__()
 
     def __repr__(self):
         return ",".join(
