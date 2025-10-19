@@ -21,7 +21,7 @@ from kupferbootstrap.wrapper import enforce_wrap
 from .fastboot import fastboot_boot, fastboot_erase
 from .image import (
     get_device_name,
-    losetup_rootfs_image,
+    losetup_setup_image,
     get_image_path,
     dump_aboot,
     dump_lk2nd,
@@ -91,7 +91,7 @@ def cmd_boot(
                     path,
                 )
         else:
-            loop_device = losetup_rootfs_image(image_path, sector_size)
+            loop_device = losetup_setup_image(image_path, sector_size)
             if type == LK2ND:
                 path = dump_lk2nd(loop_device + "p1")
             elif type == ABOOT:
