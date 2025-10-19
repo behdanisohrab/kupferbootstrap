@@ -1,44 +1,37 @@
 import atexit
 import json
+import logging
 import os
 import re
 import subprocess
-import click
-import logging
-from signal import pause
 from subprocess import CompletedProcess
 from typing import Optional, Union
 
-from kupferbootstrap.config.state import config, Profile
+from kupferbootstrap.chroot.build import BuildChroot, get_build_chroot
 from kupferbootstrap.chroot.device import DeviceChroot, get_device_chroot
+from kupferbootstrap.config.state import config, Profile
 from kupferbootstrap.constants import (
     Arch,
-    BASE_LOCAL_PACKAGES,
-    BASE_PACKAGES,
+    LUKS_MAPPER_DEFAULT,
     POST_INSTALL_CMDS,
 )
 from kupferbootstrap.distro.distro import get_base_distro, get_kupfer_https
-from kupferbootstrap.devices.device import Device, get_profile_device
+from kupferbootstrap.devices.device import Device
 from kupferbootstrap.exec.cmd import run_root_cmd, generate_cmd_su
 from kupferbootstrap.exec.file import (
     get_temp_dir,
     root_write_file,
     root_makedir,
-    makedir,
 )
-from kupferbootstrap.flavours.flavour import Flavour, get_profile_flavour
+from kupferbootstrap.flavours.flavour import Flavour
 from kupferbootstrap.net.ssh import copy_ssh_keys
-from kupferbootstrap.packages.build import (
-    build_enable_qemu_binfmt,
-    build_packages,
-    filter_pkgbuilds,
-)
-from kupferbootstrap.version.cli import _check_kbs_version
-from kupferbootstrap.wrapper import enforce_wrap
+from kupferbootstrap.utils import programs_available
 
-# image files need to be slightly smaller than partitions to fit
-IMG_FILE_ROOT_DEFAULT_SIZE = "1800M"
-IMG_FILE_BOOT_DEFAULT_SIZE = "90M"
+from .cryptsetup import is_luks, get_luks_offset, luks_close, luks_open
+
+MAPPER_DIR = "/dev/mapper/"
+
+IMG_DEFAULT_SIZE_BOOT_MB = 500
 
 
 def dd_image(input: str, output: str, blocksize="1M") -> CompletedProcess:
@@ -78,17 +71,16 @@ def get_fs_size(partition: str) -> tuple[int, int]:
         blocks_cmd.stdout.decode("utf-8") if blocks_cmd.stdout else ""
     )
     try:
-        re_blocks = re.search(
-            "\\nBlock count:[ ]+([0-9]+)\\n",
-            blocks_text,
-            flags=re.MULTILINE,
+        fs_blocks = int(
+            re.search(
+                "\\nBlock count:[ ]+([0-9]+)\\n",
+                blocks_text,
+                flags=re.MULTILINE,
+            ).group(1)  # type: ignore[union-attr]
         )
-        assert re_blocks, "Block output should contain block count"
-        fs_blocks = int(re_blocks.group(1))
-
-        re_blocksize = re.search("\\nBlock size:[ ]+([0-9]+)\\n", blocks_text)
-        assert re_blocksize, "Block output should contain block size"
-        fs_block_size = int(re_blocksize.group(1))
+        fs_block_size = int(
+            re.search("\\nBlock size:[ ]+([0-9]+)\\n", blocks_text).group(1)  # type: ignore[union-attr]
+        )
     except Exception as ex:
         logging.debug(f"dumpe2fs stdout:\n  {blocks_text}")
         logging.debug(f"dumpe2fs stderr:\n: {blocks_cmd.stderr}")
@@ -106,27 +98,77 @@ def align_bytes(size_bytes: int, alignment: int = 4096) -> int:
     return size_bytes
 
 
-def shrink_fs(loop_device: str, file: str, sector_size: int):
+def shrink_fs(
+    loop_device: str,
+    file: str,
+    sector_size: int,
+    encrypted: Optional[bool] = None,
+    encryption_password: Optional[str] = None,
+    crypt_mapper=LUKS_MAPPER_DEFAULT,
+):
     partprobe(loop_device)
-    logging.debug(f"Checking filesystem at {loop_device}p2")
-    result = run_root_cmd(["e2fsck", "-fy", f"{loop_device}p2"])
+    root_partition = f"{loop_device}p2"
+    root_partition_fs = root_partition
+    if encrypted in [None, True]:
+        root_partition_fs, native_chroot, encrypted = resolve_rootfs_crypt(
+            root_partition,
+            fail_on_unencrypted=bool(encrypted),
+            crypt_mapper=crypt_mapper,
+            password=encryption_password,
+        )
+    logging.debug(f"Checking filesystem at {root_partition_fs}")
+    result = run_root_cmd(["e2fsck", "-fy", root_partition_fs])
     if result.returncode > 2:
         # https://man7.org/linux/man-pages/man8/e2fsck.8.html#EXIT_CODE
         raise Exception(
-            f"Failed to e2fsck {loop_device}p2 with exit code {result.returncode}"
+            f"Failed to e2fsck {root_partition_fs} with exit code {result.returncode}"
         )
 
-    logging.info(f"Shrinking filesystem at {loop_device}p2")
-    result = run_root_cmd(["resize2fs", "-M", f"{loop_device}p2"])
+    logging.info(f"Shrinking filesystem at {root_partition_fs}")
+    result = run_root_cmd(["resize2fs", "-M", root_partition_fs])
     if result.returncode != 0:
-        raise Exception(f"Failed to resize2fs {loop_device}p2")
+        raise Exception(f"Failed to resize2fs {root_partition_fs}")
 
-    logging.debug(f"Reading size of shrunken filesystem on {loop_device}p2")
-    fs_blocks, fs_block_size = get_fs_size(f"{loop_device}p2")
+    logging.debug(
+        f"Reading size of shrunken filesystem on {root_partition_fs}"
+    )
+    fs_blocks, fs_block_size = get_fs_size(root_partition_fs)
     sectors = bytes_to_sectors(fs_blocks * fs_block_size, sector_size)
+    logging.debug(
+        f"shrunken FS length is {fs_blocks} blocks * {fs_block_size} bytes = {sectors} bytes"
+    )
+
+    _, image_size = find_end_sector(loop_device, root_partition, sector_size)
+    if image_size == -1:
+        raise Exception(
+            f"Failed to find pre-repartition size of {loop_device}"
+        )
+
+    if encrypted:
+        if sectors > image_size:
+            raise Exception(
+                "Shrunk FS size allegedly larger than the image itself; this is probably "
+                f"a kupferbootstrap parsing bug. shrunk partition end={sectors}, image size={image_size}, {sector_size=}"
+            )
+        old_sectors = sectors
+        luks_offset, luks_sector_size = get_luks_offset(
+            crypt_mapper, native_chroot
+        )
+        # luks_offset_bytes = align_bytes((luks_offset + 1) * luks_sector_size, sector_size)
+        luks_offset_normalized = bytes_to_sectors(
+            luks_offset * luks_sector_size, sector_size
+        )
+        logging.debug(
+            f"Discovered LUKS attrs: {luks_offset=}, {luks_sector_size=}, {luks_offset_normalized=}"
+        )
+        luks_close(crypt_mapper, native_chroot)
+        sectors += luks_offset_normalized + 1024
+        logging.debug(
+            f"Increasing sectors from {old_sectors} to {sectors} ({sectors - old_sectors}) to leave space for the LUKS header"
+        )
 
     logging.info(
-        f"Shrinking partition at {loop_device}p2 to {sectors} sectors ({sectors * sector_size} bytes)"
+        f"Shrinking partition at {root_partition} to {sectors} {sector_size}b sectors ({sectors * sector_size} bytes)"
     )
     child_proccess = subprocess.Popen(
         generate_cmd_su(
@@ -159,31 +201,19 @@ def shrink_fs(loop_device: str, file: str, sector_size: int):
         partprobe(loop_device)
     if returncode > 1:
         raise Exception(
-            f"Failed to shrink partition size of {loop_device}p2 with fdisk"
+            f"Failed to shrink partition size of {root_partition} with fdisk"
         )
 
     partprobe(loop_device).check_returncode()
 
-    logging.debug(f"Finding end sector of partition at {loop_device}p2")
-    result = run_root_cmd(
-        ["fdisk", "-b", str(sector_size), "-l", loop_device],
-        capture_output=True,
-    )
-    if result.returncode != 0:
-        print(result.stdout)
-        print(result.stderr)
-        raise Exception(f"Failed to fdisk -l {loop_device}")
+    end_sector, _ = find_end_sector(loop_device, root_partition, sector_size)
+    if end_sector == -1:
+        raise Exception(f"Failed to find end sector of {root_partition}")
 
-    end_sector = 0
-    for line in result.stdout.decode("utf-8").split("\n"):
-        if line.startswith(f"{loop_device}p2"):
-            parts = list(filter(lambda part: part != "", line.split(" ")))
-            end_sector = int(parts[2])
-
-    if end_sector == 0:
-        raise Exception(f"Failed to find end sector of {loop_device}p2")
-
-    end_size = align_bytes((end_sector + 1) * sector_size, 4096)
+    if end_sector > image_size:
+        logging.warning(f"Clipping sectors ({end_sector}) to {image_size=}")
+        end_sector = image_size
+    end_size = align_bytes((end_sector + 1024) * sector_size, 4096 * 4)
 
     logging.debug(
         f"({end_sector} + 1) sectors * {sector_size} bytes/sector = {end_size} bytes"
@@ -193,6 +223,30 @@ def shrink_fs(loop_device: str, file: str, sector_size: int):
     if result.returncode != 0:
         raise Exception(f"Failed to truncate {file}")
     partprobe(loop_device)
+
+
+def find_end_sector(
+    device: str, partition: str, sector_size: int
+) -> tuple[int, int]:
+    """Return (last_sector_index, sector_count) of a partition on a device, returns (-1, -1) if not found"""
+    logging.debug(f"Finding end sector of partition at {partition}")
+    result = run_root_cmd(
+        ["fdisk", "-b", str(sector_size), "-l", device], capture_output=True
+    )
+    if result.returncode != 0:
+        print(result.stdout)
+        print(result.stderr)
+        raise Exception(f"Failed to fdisk -l {device}")
+
+    end_sector = -1
+    num_sectors = -1
+    for line in result.stdout.decode("utf-8").split("\n"):
+        if line.startswith(partition):
+            parts = list(filter(lambda part: part != "", line.split(" ")))
+            end_sector = int(parts[2])
+            num_sectors = int(parts[3])
+
+    return end_sector, num_sectors
 
 
 def losetup_destroy(loop_device):
@@ -233,7 +287,7 @@ def get_image_path(
     )
 
 
-def losetup_rootfs_image(image_path: str, sector_size: int) -> str:
+def losetup_setup_image(image_path: str, sector_size: int) -> str:
     logging.debug(
         f"Creating loop device for {image_path} with sector size {sector_size}"
     )
@@ -274,16 +328,73 @@ def losetup_rootfs_image(image_path: str, sector_size: int) -> str:
     return loop_device
 
 
-def mount_chroot(rootfs_source: str, boot_src: str, chroot: DeviceChroot):
-    logging.debug(f"Mounting {rootfs_source} at {chroot.path}")
+def resolve_rootfs_crypt(
+    rootfs_source: str,
+    password: Optional[str] = None,
+    crypt_mapper: str = LUKS_MAPPER_DEFAULT,
+    native_chroot: Optional[BuildChroot] = None,
+    fail_on_unencrypted: bool = True,
+) -> tuple[str, Optional[BuildChroot], bool]:
+    assert config.runtime.arch
+    is_encrypted = False
+    if not (native_chroot or programs_available(["blkid"])):
+        native_chroot = get_build_chroot(
+            config.runtime.arch, packages=["base", "util-linux"]
+        )
+    if is_luks(rootfs_source, native_chroot=native_chroot):
+        if not (native_chroot or programs_available(["cryptsetup"])):
+            native_chroot = get_build_chroot(
+                config.runtime.arch,
+                packages=["base", "cryptsetup", "util-linux"],
+            )
+        luks_open(
+            rootfs_source,
+            crypt_mapper,
+            password=password,
+            native_chroot=native_chroot,
+        )
+        rootfs_source = f"{MAPPER_DIR}{crypt_mapper}"
+        is_encrypted = True
+    elif fail_on_unencrypted:
+        hint = ""
+        if rootfs_source.startswith(MAPPER_DIR):
+            hint = (
+                f" HINT: path starts with {MAPPER_DIR!r}, probably already a decrypted volume."
+                " This is likely a kupferbootstrap bug."
+            )
+        raise Exception(
+            f"Error: {rootfs_source!r} is not an encrypted LUKS volume.{hint}"
+        )
+    return rootfs_source, native_chroot, is_encrypted
 
-    chroot.mount_rootfs(rootfs_source)
-    assert os.path.ismount(chroot.path)
 
-    root_makedir(chroot.get_path("boot"))
+def mount_chroot(
+    rootfs_source: str,
+    boot_src: str,
+    device_chroot: DeviceChroot,
+    encrypted: Optional[bool] = None,
+    password: Optional[str] = None,
+    native_chroot: Optional[BuildChroot] = None,
+    crypt_mapper: str = LUKS_MAPPER_DEFAULT,
+):
+    if encrypted is not False:
+        rootfs_source, native_chroot, encrypted = resolve_rootfs_crypt(
+            rootfs_source,
+            native_chroot=native_chroot,
+            crypt_mapper=crypt_mapper,
+            fail_on_unencrypted=bool(encrypted),
+            password=password,
+        )
 
-    logging.debug(f"Mounting {boot_src} at {chroot.path}/boot")
-    chroot.mount(boot_src, "/boot", options=["defaults"])
+    logging.debug(f"Mounting {rootfs_source} at {device_chroot.path}")
+
+    device_chroot.mount_rootfs(rootfs_source)
+    assert os.path.ismount(device_chroot.path)
+
+    root_makedir(device_chroot.get_path("boot"))
+
+    logging.debug(f"Mounting {boot_src} at {device_chroot.path}/boot")
+    device_chroot.mount(boot_src, "/boot", options=["defaults"])
 
 
 def dump_file_from_image(
@@ -334,17 +445,29 @@ def create_img_file(image_path: str, size_str: str):
     return image_path
 
 
-def partition_device(device: str):
-    boot_partition_size = "100MiB"
+def partition_device(
+    device: str,
+    sector_size: int,
+    boot_partition_size_mb: int = IMG_DEFAULT_SIZE_BOOT_MB,
+):
+    initial_offset = 1048576 // sector_size  # 2048 for 512, 256 for 4096
+    boot_partition_size: int = align_bytes(
+        boot_partition_size_mb * 1024 * 1024, 4096
+    )
     create_partition_table = ["mklabel", "msdos"]
     create_boot_partition = [
         "mkpart",
         "primary",
         "ext2",
-        "0%",
-        boot_partition_size,
+        f"{initial_offset + 1}s",
+        f"{bytes_to_sectors(boot_partition_size, sector_size) + initial_offset}s",
     ]
-    create_root_partition = ["mkpart", "primary", boot_partition_size, "100%"]
+    create_root_partition = [
+        "mkpart",
+        "primary",
+        f"{bytes_to_sectors(boot_partition_size, sector_size) + initial_offset + 1}s",
+        "100%",
+    ]
     enable_boot = ["set", "1", "boot", "on"]
     result = run_root_cmd(
         [
@@ -363,7 +486,7 @@ def partition_device(device: str):
 
 def create_filesystem(
     device: str,
-    blocksize: Optional[int],
+    blocksize: Optional[int] = None,
     label=None,
     options=[],
     fstype="ext4",
@@ -389,19 +512,16 @@ def create_filesystem(
         )
 
 
-def create_root_fs(device: str, blocksize: Optional[int]):
+def create_root_fs(device: str):
     create_filesystem(
         device,
-        blocksize=blocksize,
         label="kupfer_root",
         options=["-O", "^metadata_csum", "-N", "100000"],
     )
 
 
-def create_boot_fs(device: str, blocksize: Optional[int]):
-    create_filesystem(
-        device, blocksize=blocksize, label="kupfer_boot", fstype="ext2"
-    )
+def create_boot_fs(device: str):
+    create_filesystem(device, label="kupfer_boot", fstype="ext2")
 
 
 def install_rootfs(
@@ -413,8 +533,9 @@ def install_rootfs(
     packages: list[str],
     use_local_repos: bool,
     profile: Profile,
+    encrypted: bool,
 ):
-    user = profile["username"] or "kupfer"
+    user = profile.username or "kupfer"
     chroot = get_device_chroot(
         device=get_device_name(device),
         flavour=flavour.name,
@@ -423,14 +544,23 @@ def install_rootfs(
         use_local_repos=use_local_repos,
     )
 
-    mount_chroot(rootfs_device, bootfs_device, chroot)
+    # rootfs_device must be passed the crypt_mapper if encrypted is True
+    if encrypted:
+        assert rootfs_device.startswith(MAPPER_DIR)
+
+    mount_chroot(
+        rootfs_device,
+        bootfs_device,
+        chroot,
+        encrypted=False,  # rootfs_device is already the crypt_mapper
+    )
 
     chroot.mount_pacman_cache()
     chroot.initialize()
     chroot.activate()
     chroot.create_user(
         user=user,
-        password=profile["password"],
+        password=profile.password,
     )
     chroot.add_sudo_config(
         config_name="wheel", privilegee="%wheel", password_required=True
@@ -446,7 +576,7 @@ def install_rootfs(
             extra_repos=get_kupfer_https(arch).repos,
             in_chroot=True,
         ),
-        "etc/hostname": profile["hostname"] or "kupfer",
+        "etc/hostname": profile.hostname or "kupfer",
     }
     for target, content in files.items():
         root_write_file(os.path.join(chroot.path, target.lstrip("/")), content)
@@ -467,205 +597,3 @@ def install_rootfs(
     res = run_root_cmd(["umount", chroot.path])
     assert isinstance(res, CompletedProcess)
     logging.debug(f"rc: {res.returncode}")
-
-
-@click.group(name="image")
-def cmd_image():
-    """Build, flash and boot device images"""
-
-
-sectorsize_option = click.option(
-    "-b",
-    "--sector-size",
-    help="Override the device's sector size",
-    type=int,
-    default=None,
-)
-
-
-@cmd_image.command(name="build")
-@click.argument("profile_name", required=False)
-@click.option(
-    "--local-repos/--no-local-repos",
-    "-l/-L",
-    help="Whether to use local package repos at all or only use HTTPS repos.",
-    default=True,
-    show_default=True,
-    is_flag=True,
-)
-@click.option(
-    "--build-pkgs/--no-build-pkgs",
-    "-p/-P",
-    help="Whether to build missing/outdated local packages if local repos are enabled.",
-    default=True,
-    show_default=True,
-    is_flag=True,
-)
-@click.option(
-    "--no-download-pkgs",
-    help="Disable trying to download packages instead of building if building is enabled.",
-    default=False,
-    is_flag=True,
-)
-@click.option(
-    "--block-target",
-    help="Override the block device file to write the final image to",
-    type=click.Path(),
-    default=None,
-)
-@click.option(
-    "--skip-part-images",
-    help="Skip creating image files for the partitions and directly work on the target block device.",
-    default=False,
-    is_flag=True,
-)
-@sectorsize_option
-def cmd_build(
-    profile_name: Optional[str] = None,
-    local_repos: bool = True,
-    build_pkgs: bool = True,
-    no_download_pkgs=False,
-    block_target: Optional[str] = None,
-    sector_size: Optional[int] = None,
-    skip_part_images: bool = False,
-):
-    """
-    Build a device image.
-
-    Unless overriden, required packages will be built or preferably downloaded from HTTPS repos.
-    """
-
-    config.enforce_profile_device_set()
-    config.enforce_profile_flavour_set()
-    enforce_wrap()
-    _check_kbs_version(init_pkgbuilds=True)
-    device = get_profile_device(profile_name)
-    arch = device.arch
-    # check_programs_wrap(['makepkg', 'pacman', 'pacstrap'])
-    profile: Profile = config.get_profile(profile_name)
-    flavour = get_profile_flavour(profile_name)
-    rootfs_size_mb = flavour.parse_flavourinfo().rootfs_size * 1000 + int(
-        profile.size_extra_mb
-    )
-
-    packages = BASE_LOCAL_PACKAGES + [
-        device.package.name,
-        flavour.pkgbuild.name,
-    ]
-    packages_extra = BASE_PACKAGES + profile.pkgs_include
-
-    if arch != config.runtime.arch:
-        build_enable_qemu_binfmt(arch)
-
-    if local_repos and build_pkgs:
-        logging.info("Making sure all packages are built")
-        # enforce that local base packages are built
-        pkgbuilds = set(
-            filter_pkgbuilds(
-                packages, arch=arch, allow_empty_results=False, use_paths=False
-            )
-        )
-        # extra packages might be a mix of package names that are in our PKGBUILDs and packages from the base distro
-        pkgbuilds |= set(
-            filter_pkgbuilds(
-                packages_extra,
-                arch=arch,
-                allow_empty_results=True,
-                use_paths=False,
-            )
-        )
-        build_packages(pkgbuilds, arch, try_download=not no_download_pkgs)
-
-    sector_size = sector_size or device.get_image_sectorsize()
-
-    image_path = block_target or get_image_path(device, flavour.name)
-
-    makedir(os.path.dirname(image_path))
-
-    logging.info(f"Creating new file at {image_path}")
-    create_img_file(image_path, f"{rootfs_size_mb}M")
-
-    loop_device = losetup_rootfs_image(
-        image_path, sector_size or device.get_image_sectorsize_default()
-    )
-
-    partition_device(loop_device)
-    partprobe(loop_device)
-
-    boot_dev: str
-    root_dev: str
-    loop_boot = loop_device + "p1"
-    loop_root = loop_device + "p2"
-    if skip_part_images:
-        boot_dev = loop_boot
-        root_dev = loop_root
-    else:
-        logging.info("Creating per-partition image files")
-        boot_dev = create_img_file(
-            get_image_path(device, flavour, "boot"), IMG_FILE_BOOT_DEFAULT_SIZE
-        )
-        root_dev = create_img_file(
-            get_image_path(device, flavour, "root"), f"{rootfs_size_mb - 200}M"
-        )
-
-    create_boot_fs(boot_dev, sector_size)
-    create_root_fs(root_dev, sector_size)
-
-    install_rootfs(
-        root_dev,
-        boot_dev,
-        device,
-        flavour,
-        arch,
-        list(set(packages) | set(packages_extra)),
-        local_repos,
-        profile,
-    )
-
-    if not skip_part_images:
-        logging.info("Copying partition image files into full image:")
-        logging.info(f"Block-copying /boot to {image_path}")
-        dd_image(input=boot_dev, output=loop_boot)
-        logging.info(f"Block-copying rootfs to {image_path}")
-        dd_image(input=root_dev, output=loop_root)
-
-    logging.info(f"Done! Image saved to {image_path}")
-
-
-@cmd_image.command(name="inspect")
-@click.option("--shell", "-s", is_flag=True)
-@sectorsize_option
-@click.argument("profile", required=False)
-def cmd_inspect(
-    profile: Optional[str] = None,
-    shell: bool = False,
-    sector_size: Optional[int] = None,
-):
-    """Loop-mount the device image for inspection."""
-    config.enforce_profile_device_set()
-    config.enforce_profile_flavour_set()
-    enforce_wrap()
-    _check_kbs_version(init_pkgbuilds=True)
-    device = get_profile_device(profile)
-    arch = device.arch
-    flavour = get_profile_flavour(profile).name
-    sector_size = sector_size or device.get_image_sectorsize_default()
-
-    chroot = get_device_chroot(device.name, flavour, arch)
-    image_path = get_image_path(device, flavour)
-    loop_device = losetup_rootfs_image(image_path, sector_size)
-    partprobe(loop_device)
-    mount_chroot(loop_device + "p2", loop_device + "p1", chroot)
-
-    logging.info(f"Inspect the rootfs image at {chroot.path}")
-
-    if shell:
-        chroot.initialized = True
-        chroot.activate()
-        if arch != config.runtime.arch:
-            logging.info("Installing requisites for foreign-arch shell")
-            build_enable_qemu_binfmt(arch)
-        logging.info("Starting inspection shell")
-        chroot.run_cmd("/bin/bash")
-    else:
-        pause()

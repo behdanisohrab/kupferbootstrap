@@ -88,8 +88,12 @@ class AbstractChroot(Protocol):
         capture_output: bool,
         cwd: str,
         fail_inactive: bool,
+        switch_user: Optional[str],
         stdout: Optional[FileDescriptor],
         stderr: Optional[FileDescriptor],
+        stdin: Optional[FileDescriptor],
+        stdin_input: Optional[bytes],
+        check: Optional[bool],
     ):
         pass
 
@@ -315,9 +319,12 @@ class Chroot(AbstractChroot):
         capture_output: bool = False,
         cwd: Optional[str] = None,
         fail_inactive: bool = True,
+        switch_user: Optional[str] = None,
         stdout: Optional[FileDescriptor] = None,
         stderr: Optional[FileDescriptor] = None,
-        switch_user: Optional[str] = None,
+        stdin: Optional[FileDescriptor] = None,
+        stdin_input: Optional[bytes] = None,
+        check: Optional[bool] = None,
     ) -> Union[int, subprocess.CompletedProcess]:
         if not self.active and fail_inactive:
             raise Exception(
@@ -340,7 +347,7 @@ class Chroot(AbstractChroot):
             )
         if cwd:
             script = f"cd {shell_quote(cwd)} && ( {script} )"
-        if switch_user:
+        if switch_user and switch_user != "root":
             inner_cmd = generate_cmd_su(
                 script,
                 switch_user=switch_user,
@@ -360,6 +367,9 @@ class Chroot(AbstractChroot):
             capture_output=capture_output,
             stdout=stdout,
             stderr=stderr,
+            stdin=stdin,
+            stdin_input=stdin_input,
+            check=check,
         )
 
     def mount_pkgbuilds(self, fail_if_mounted: bool = False) -> str:

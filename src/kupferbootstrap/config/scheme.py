@@ -17,20 +17,20 @@ class SparseProfile(DictScheme):
     username: Optional[str]
     password: Optional[str]
     size_extra_mb: Optional[Union[str, int]]
+    encryption: Optional[bool]
+    encryption_password: Optional[str]
 
     def __repr__(self):
         return f"{type(self)}{dict.__repr__(self.toDict())}"
 
 
 class Profile(SparseProfile):
-    parent: Optional[str]
     device: str
     flavour: str
     pkgs_include: list[str]
     pkgs_exclude: list[str]
     hostname: str
     username: str
-    password: Optional[str]
     size_extra_mb: Union[str, int]
 
 
