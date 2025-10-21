@@ -44,6 +44,7 @@ from .pkgbuild import (
     get_pkgbuild_dirs,
     init_pkgbuilds,
     Pkgbase,
+    Pkgbuild,
     SubPkgbuild,
 )
 
@@ -507,12 +508,14 @@ def cmd_list(
 
     check_programs_wrap(["git", "makepkg", "pacman"])
     _check_kbs_version(init_pkgbuilds=False)
-    packages = discover_pkgbuilds()
+    packages: dict[str, Pkgbuild] = discover_pkgbuilds()
     logging.info(f"Done! {len(packages)} Pkgbuilds:")
     reprs: list[str | dict[str, Any]] = []
 
     for name in sorted(packages.keys()):
-        p: Pkgbase | SubPkgbuild = packages[name]
+        _p = packages[name]
+        assert isinstance(_p, (Pkgbase, SubPkgbuild))
+        p: Pkgbase | SubPkgbuild = _p
 
         if format == "json":
             # null relations to avoid recursion loops

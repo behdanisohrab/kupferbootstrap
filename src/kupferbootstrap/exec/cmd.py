@@ -7,7 +7,7 @@ from subprocess import (
     CompletedProcess,
 )  # make it easy for users of this module
 from shlex import quote as shell_quote
-from typing import IO, Optional, Union
+from typing import IO, Literal, overload, Optional, Union
 
 from kupferbootstrap.typehelpers import TypeAlias
 
@@ -116,8 +116,39 @@ def generate_cmd_su(
     return cmd
 
 
+@overload
 def run_cmd(
     script: Union[str, list[str]],
+    *,
+    attach_tty: Literal[True],
+    env: dict[str, str] = {},
+    capture_output: bool = False,
+    cwd: Optional[str] = None,
+    switch_user: Optional[str] = None,
+    elevation_method: Optional[ElevationMethod] = None,
+    stdout: Optional[FileDescriptor] = None,
+    stderr: Optional[FileDescriptor] = None,
+) -> int: ...
+
+
+@overload
+def run_cmd(
+    script: Union[str, list[str]],
+    *,
+    env: dict[str, str] = {},
+    attach_tty: Literal[False] = False,
+    capture_output: bool = False,
+    cwd: Optional[str] = None,
+    switch_user: Optional[str] = None,
+    elevation_method: Optional[ElevationMethod] = None,
+    stdout: Optional[FileDescriptor] = None,
+    stderr: Optional[FileDescriptor] = None,
+) -> CompletedProcess: ...
+
+
+def run_cmd(
+    script: Union[str, list[str]],
+    *,
     env: dict[str, str] = {},
     attach_tty: bool = False,
     capture_output: bool = False,

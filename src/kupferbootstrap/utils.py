@@ -106,7 +106,9 @@ def git(
     return result
 
 
-def git_get_branch(path, use_git_dir: bool = True, git_dir="./.git") -> str:
+def git_get_branch(
+    path: str | None, use_git_dir: bool = True, git_dir="./.git"
+) -> str:
     result = git(
         ["branch", "--show-current"],
         dir=path,

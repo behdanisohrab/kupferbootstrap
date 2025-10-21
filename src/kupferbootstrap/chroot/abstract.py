@@ -6,7 +6,16 @@ import sys
 
 from copy import deepcopy
 from shlex import quote as shell_quote
-from typing import ClassVar, Iterable, Protocol, Union, Optional, Mapping
+from typing import (
+    ClassVar,
+    Literal,
+    Iterable,
+    Protocol,
+    Union,
+    Optional,
+    overload,
+    Mapping,
+)
 from uuid import uuid4
 
 from kupferbootstrap.config.state import config
@@ -79,18 +88,52 @@ class AbstractChroot(Protocol):
     def get_path(self, *joins: str):
         pass
 
+    @overload
     def run_cmd(
         self,
         script: Union[str, list[str]],
+        *,
+        attach_tty: Literal[True],
         inner_env: dict[str, str],
         outer_env: dict[str, str],
-        attach_tty: bool,
         capture_output: bool,
         cwd: str,
         fail_inactive: bool,
         stdout: Optional[FileDescriptor],
         stderr: Optional[FileDescriptor],
-    ):
+        switch_user: Optional[str],
+    ) -> int: ...
+
+    @overload
+    def run_cmd(
+        self,
+        script: Union[str, list[str]],
+        *,
+        attach_tty: Literal[False],
+        inner_env: dict[str, str],
+        outer_env: dict[str, str],
+        capture_output: bool,
+        cwd: str,
+        fail_inactive: bool,
+        stdout: Optional[FileDescriptor],
+        stderr: Optional[FileDescriptor],
+        switch_user: Optional[str],
+    ) -> subprocess.CompletedProcess: ...
+
+    def run_cmd(
+        self,
+        script: Union[str, list[str]],
+        *,
+        attach_tty: bool,
+        inner_env: dict[str, str],
+        outer_env: dict[str, str],
+        capture_output: bool,
+        cwd: str,
+        fail_inactive: bool,
+        stdout: Optional[FileDescriptor],
+        stderr: Optional[FileDescriptor],
+        switch_user: Optional[str],
+    ) -> int | subprocess.CompletedProcess:
         pass
 
     def mount_pacman_cache(self, fail_if_mounted: bool):
@@ -104,7 +147,7 @@ class AbstractChroot(Protocol):
 
     def try_install_packages(
         self, packages: list[str], refresh: bool, allow_fail: bool
-    ) -> dict[str, Union[int, subprocess.CompletedProcess]]:
+    ) -> dict[str, subprocess.CompletedProcess]:
         pass
 
 
@@ -306,12 +349,45 @@ class Chroot(AbstractChroot):
         )
         self.active = False
 
+    @overload
     def run_cmd(
         self,
         script: Union[str, list[str]],
+        *,
+        attach_tty: Literal[True],
         inner_env: dict[str, str] = {},
         outer_env: dict[str, str] = {},
+        capture_output: bool = False,
+        cwd: Optional[str] = None,
+        fail_inactive: bool = True,
+        stdout: Optional[FileDescriptor] = None,
+        stderr: Optional[FileDescriptor] = None,
+        switch_user: Optional[str] = None,
+    ) -> int: ...
+
+    @overload
+    def run_cmd(
+        self,
+        script: Union[str, list[str]],
+        *,
+        attach_tty: Literal[False] = False,
+        inner_env: dict[str, str] = {},
+        outer_env: dict[str, str] = {},
+        capture_output: bool = False,
+        cwd: Optional[str] = None,
+        fail_inactive: bool = True,
+        stdout: Optional[FileDescriptor] = None,
+        stderr: Optional[FileDescriptor] = None,
+        switch_user: Optional[str] = None,
+    ) -> subprocess.CompletedProcess: ...
+
+    def run_cmd(
+        self,
+        script: Union[str, list[str]],
+        *,
         attach_tty: bool = False,
+        inner_env: dict[str, str] = {},
+        outer_env: dict[str, str] = {},
         capture_output: bool = False,
         cwd: Optional[str] = None,
         fail_inactive: bool = True,
@@ -538,7 +614,7 @@ class Chroot(AbstractChroot):
         refresh: bool = False,
         allow_fail: bool = True,
         redirect_stderr: bool = True,
-    ) -> dict[str, Union[int, subprocess.CompletedProcess]]:
+    ) -> dict[str, subprocess.CompletedProcess]:
         """Try installing packages, fall back to installing one by one"""
         results = {}
         stderr = sys.stdout if redirect_stderr else sys.stderr

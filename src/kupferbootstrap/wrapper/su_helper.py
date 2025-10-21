@@ -30,7 +30,7 @@ def kupferbootstrap_su(
     user = pwd.getpwnam(username)
     home = user.pw_dir
     if uid != user.pw_uid:
-        run_cmd(["usermod", "-o", "-u", str(uid), username]).check_returncode()  # type: ignore[union-attr]
+        run_cmd(["usermod", "-o", "-u", str(uid), username]).check_returncode()
         chown(home, username, recursive=False)
     logging.debug(f"wrapper_su_helper: running {cmd} as {repr(username)}")
     env_inject = ["env", f"PATH={os.environ['PATH']}"]

@@ -95,7 +95,7 @@ class Repo(RepoInfo, Generic[BinaryPackageType]):
     def __init__(
         self, name: str, url_template: str, arch: str, options={}, scan=False
     ):
-        self.packages = {}
+        self.packages: dict[str, BinaryPackageType] = {}
         self.name = name
         self.url_template = url_template
         self.arch = arch
@@ -104,7 +104,7 @@ class Repo(RepoInfo, Generic[BinaryPackageType]):
             self.scan()
 
     def __repr__(self):
-        return f"<Repo:{self.name}:{self.arch}:{self.url_template}>"
+        return f"<{type(self).__name__}:{self.name}:{self.arch}:{self.url_template}>"
 
     def config_snippet(self) -> str:
         options = {"Server": self.url_template} | self.options

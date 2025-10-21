@@ -641,7 +641,8 @@ def setup_git_insecure_paths(chroot: BuildChroot, username: str = "kupfer"):
     chroot.run_cmd(
         ["git", "config", "--global", "--add", "safe.directory", "'*'"],
         switch_user=username,
-    ).check_returncode()  # type: ignore[union-attr]
+        attach_tty=False,
+    ).check_returncode()
 
 
 def setup_sources(package: Pkgbuild, lazy: bool = True):
@@ -804,7 +805,7 @@ def build_package(
                 name
                 for name, res in dep_install.items()
                 if (res.returncode if not isinstance(res, int) else res) != 0
-            ]  # type: ignore[union-attr]
+            ]
             if failed_deps:
                 raise Exception(
                     f"{package.path}: Dependencies failed to install: {failed_deps}"

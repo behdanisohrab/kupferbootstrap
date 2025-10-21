@@ -124,10 +124,10 @@ class Device(DictScheme):
                         f'Somehow, we got a wrong file: expected: "{deviceinfo_path}", got: "{path}"'
                     )
                 with f as fd:
-                    lines = fd.readlines()
-                    assert lines
-                    if lines and isinstance(lines[0], bytes):
-                        lines = [line.decode() for line in lines]
+                    _lines = fd.readlines()
+                    assert _lines
+                    assert isinstance(_lines[0], bytes)
+                    lines = [line.decode() for line in _lines]
             info = parse_deviceinfo(lines, self.name)
             assert info.arch
             assert info.arch == self.arch
