@@ -546,6 +546,13 @@ def cmd_list(
     is_flag=True,
     help="Exclude packages with 'any' architecture",
 )
+@click.option(
+    "--validate-srcinfos / --no-validate-srcinfos",
+    is_flag=True,
+    default=True,
+    show_default=True,
+    help="validate that SRCINFOs are up-to-date",
+)
 def cmd_dump_build_plan(
     paths: list[str],
     *,
@@ -557,12 +564,14 @@ def cmd_dump_build_plan(
     no_download: bool = False,
     allow_extra_arches: bool = True,
     exclude_any_pkgs: bool = False,
+    validate_srcinfos: bool = True,
 ):
     """
     Dump build plan as JSON
     """
     config.enforce_config_loaded()
-    enforce_wrap()
+    if validate_srcinfos:
+        enforce_wrap()
     arch = arch or get_profile_device(hint_or_set_arch=True).arch
 
     if arch not in ARCHES:
@@ -577,6 +586,7 @@ def cmd_dump_build_plan(
         rebuild_dependants=rebuild_dependants,
         try_download=not no_download,
         allow_override_for_arches_all=allow_extra_arches,
+        refresh_sources=validate_srcinfos,
     )
     data: list[dict[str, int | list[dict[str, str]]]] = []
     for i, _level in enumerate(levels):

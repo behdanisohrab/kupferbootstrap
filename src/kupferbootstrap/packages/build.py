@@ -993,6 +993,7 @@ def get_build_levels_from_pkgbuilds(
     try_download: bool = False,
     allow_override_for_arches_all: bool = True,
     allow_skipping_build_packages: bool = False,
+    **kwargs,
 ) -> list[set[Pkgbuild]]:
     check_programs_wrap(["makepkg", "pacman", "pacstrap"])
     init_prebuilts(arch)
@@ -1005,6 +1006,7 @@ def get_build_levels_from_pkgbuilds(
         try_download=try_download,
         allow_override_for_arches_all=allow_override_for_arches_all,
         allow_skipping_build_packages=allow_skipping_build_packages,
+        **kwargs,
     )
 
     if not build_levels:
