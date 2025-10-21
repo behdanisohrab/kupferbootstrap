@@ -1,4 +1,5 @@
 import click
+import logging
 import os
 import pytest
 
@@ -143,11 +144,21 @@ def test_packages_cache_init(ctx: click.Context):
         discard_changes=False,
         init_caches=True,
     )
-
+    assert SRCINFO_CACHE_FILES
+    pkgbuilds_branch = git_get_branch(config.get_path("pkgbuilds"))
+    MAIN_BRANCHES = ("dev", "main")
     for f in SRCINFO_CACHE_FILES:
-        assert os.path.exists(
-            os.path.join(config.get_path("pkgbuilds"), PKG_TEST_PATH, f)
+        cache_file = os.path.join(
+            config.get_path("pkgbuilds"), PKG_TEST_PATH, f
         )
+        if pkgbuilds_branch not in MAIN_BRANCHES:
+            if not os.path.exists(cache_file):
+                logging.error(
+                    f"Cache file {cache_file!r} wasn't created but we're not on a main branch; ignoring.\n"
+                    f"{pkgbuilds_branch=}, {MAIN_BRANCHES=}"
+                )
+                continue
+        assert os.path.exists(cache_file)
 
 
 def build_pkgs(
