@@ -587,6 +587,7 @@ def cmd_dump_build_plan(
         try_download=not no_download,
         allow_override_for_arches_all=allow_extra_arches,
         refresh_sources=validate_srcinfos,
+        dry_run=not validate_srcinfos,
     )
     data: list[dict[str, int | list[dict[str, str]]]] = []
     for i, _level in enumerate(levels):

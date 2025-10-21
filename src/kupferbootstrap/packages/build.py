@@ -356,7 +356,10 @@ def add_package_to_repo(package: Pkgbuild, arch: Arch):
 
 
 def try_download_package(
-    dest_file_path: str, package: Pkgbuild, arch: Arch
+    dest_file_path: str,
+    package: Pkgbuild,
+    arch: Arch,
+    dry_run: bool = False,
 ) -> Optional[str]:
     filename = os.path.basename(dest_file_path)
     logging.debug(f"checking if we can download {filename}")
@@ -379,6 +382,12 @@ def try_download_package(
             f"remote: {repo_pkg.version}. Building instead."
         )
         return None
+    if repo_pkg.arch not in package.arches:
+        logging.debug(
+            f"Package {pkgname} unexpected Architecture: local: {package.arches}, "
+            f"remote: {repo_pkg.arch}. Building instead."
+        )
+        return None
     if repo_pkg.filename != filename:
         versions_str = f"local: {filename}, remote: {repo_pkg.filename}"
         if strip_compression_extension(
@@ -392,6 +401,14 @@ def try_download_package(
     cache_file = os.path.join(
         config.get_path("pacman"), arch, repo_pkg.filename
     )
+    if dry_run:
+        # we've done enough validation for now
+        # if the repo DB claims to have the package
+        # with the correct version and architecture,
+        # that's good enough for a dry run
+        # whether we have a local [non-]matching cachefile is irrelevant to us
+        # as we can always download the matching pkg from mirrors
+        return cache_file
     if os.path.exists(cache_file):
         if not repo_pkg._desc or "SHA256SUM" not in repo_pkg._desc:
             cache_matches = False
@@ -438,6 +455,7 @@ def check_package_version_built(
     arch: Arch,
     try_download: bool = False,
     refresh_sources: bool = False,
+    dry_run: bool = False,
 ) -> bool:
     logging.info(
         f"Checking if {package.name} is built for architecture {arch}"
@@ -543,7 +561,9 @@ def check_package_version_built(
                             file = other_repo_file
                             missing = False
             if try_download and missing:
-                downloaded = try_download_package(file, package, arch)
+                downloaded = try_download_package(
+                    file, package, arch, dry_run=dry_run
+                )
                 if downloaded:
                     file = downloaded
                     filename = os.path.basename(file)
@@ -559,7 +579,7 @@ def check_package_version_built(
             assert local_repo
             local_repo.scan()
     # copy arch=(any) packages to all arches
-    if any_arch and not missing:
+    if any_arch and not (missing or dry_run):
         # copy to other arches if they don't have it
         for repo_arch in ARCHES:
             if repo_arch == arch:
@@ -873,6 +893,7 @@ def get_unbuilt_package_levels(
     refresh_sources: bool = True,
     allow_override_for_arches_all: bool = True,
     allow_skipping_build_packages: bool = False,
+    dry_run: bool = False,
 ) -> list[set[Pkgbuild]]:
     repo = repo or discover_pkgbuilds()
     dependants = set[Pkgbuild]()
@@ -944,6 +965,7 @@ def get_unbuilt_package_levels(
                 arch,
                 try_download=try_download,
                 refresh_sources=refresh_sources,
+                dry_run=dry_run,
             ):
                 add_to_level(package, level, "package unbuilt")
             else:
