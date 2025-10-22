@@ -20,6 +20,7 @@ from .progressbar import progress_bars_option
 from .binfmt.cli import cmd_binfmt
 from .config.cli import config, config_option, cmd_config
 from .packages.cli import cmd_packages
+from .packages.binary_repos.cli import cmd_binary
 from .flavours.cli import cmd_flavours
 from .devices.cli import cmd_devices
 from .net.cli import cmd_net
@@ -107,6 +108,7 @@ cli.add_command(cmd_flavours)
 cli.add_command(cmd_image)
 cli.add_command(cmd_net)
 cli.add_command(cmd_packages)
+cli.add_command(cmd_binary)
 cli.add_command(cmd_version)
 
 if __name__ == "__main__":
