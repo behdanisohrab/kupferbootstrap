@@ -20,6 +20,8 @@ Instead, you should **always generate your initial config interactively** using:
 
 It will present you with a number of interactive choices.
 
+You might want to read up on [wrappers](#wrappers) before your first run.
+
 Avoid using `config init -N` unless you are very familiar with the configuration values and absolutely need a non-interactive setup.
 
 **You have been warned.**
@@ -62,6 +64,26 @@ parallel_downloads = 3
 ```
 
 Here, we have two sections: `pkgbuilds` and `pacman`.
+
+## Wrappers
+
+**See [the Wrapper documentation](./wrapper)**
+
+You can configure the wrapper type here.
+
+```toml
+#############################################
+# ⚠️ EXAMPLE ONLY — DO NOT COPY THIS CONFIG ⚠️
+# Use `kupferbootstrap config init` instead!
+#############################################
+[wrapper]
+type = "docker"
+```
+
+Valid values:
+- `"docker"`: Wraps KBS in a docker image of itself
+- `"none"`: Disable wrapper. **Please ensure you have the required tools available**.  
+  Equivalent to running KBS with `--no-wrapper`
 
 ## Flavours
 
