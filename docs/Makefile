@@ -1,6 +1,6 @@
 buildargs := -b dirhtml -aE source
 
-.PHONY: cleanbuild clean serve serve_versions versions versions_git versions_index
+.PHONY: autobuild build cleanbuild clean serve serve_versions versions versions_git versions_index
 .NOTINTERMEDIATE:
 .PRECIOUS: versions/index.html versions/%/index.html checkouts/%/docs/html/index.html archived/%.tar.gz
 
@@ -8,6 +8,8 @@ BRANCHES := main dev
 TAGS := $(shell git tag)
 FILTERTED_TAGS := $(foreach tag,$(TAGS),$(shell if [[ -n "$$(git log --max-count=1 --oneline "$(tag)" -- .)" ]]; then echo "$(tag)"; fi))
 VERSIONS := $(BRANCHES) $(FILTERTED_TAGS)
+SPHINX_BUILD ?= sphinx-build
+DOCS_SERVE_PORT := 9999
 
 cleanbuild:
 	@$(MAKE) clean
@@ -16,11 +18,17 @@ cleanbuild:
 clean:
 	rm -rf html source/cli source/code .buildinfo .doctrees versions checkouts
 
+build:
+	$(SPHINX_BUILD) $(SPHINXARGS) $(buildargs) html
+
+autobuild:
+	sphinx-autobuild --port $(DOCS_SERVE_PORT) $(SPHINXARGS) $(buildargs) html
+
 html:
-	sphinx-build $(SPHINXARGS) $(buildargs) html
+	@$(MAKE) build
 
 serve: html
-	cd html && python -m http.server 9999
+	cd html && python -m http.server $(DOCS_SERVE_PORT)
 
 checkouts/%/docs/html/index.html:
 	@mkdir -p checkouts
