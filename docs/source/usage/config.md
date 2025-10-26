@@ -2,13 +2,37 @@
 
 Kupferbootstrap uses [toml](https://en.wikipedia.org/wiki/TOML) for its configuration file.
 
-The file can either be edited manually or managed via the [`kupferbootstrap config`](../../cli/config) subcommand.
+The file should usally be managed
+via the `kupferbootstrap config`
+[`init`](../../cli/kupferbootstrap.config#kupferbootstrap-config-init)
+and
+[`set`](../../cli/kupferbootstrap.config#kupferbootstrap-config-set)
+CLI subcommands.
+
+```{warning}
+⚠️ **Important:**  
+Do **not** copy example configs from the documentation or other sources as a starting point.  
+These examples are **simplified and may be outdated or incomplete**.
+
+Instead, you should **always generate your initial config interactively** using:
+
+[`kupferbootstrap config init`](../../cli/kupferbootstrap.config#kupferbootstrap-config-init)
+
+It will present you with a number of interactive choices.
+
+Avoid using `config init -N` unless you are very familiar with the configuration values and absolutely need a non-interactive setup.
+
+**You have been warned.**
+```
 
 ```{hint}
-You can quickly generate a default config by running {code}`kupferbootstrap config init -N`.
+If you already have a working config and only need to create or modify a specific profile, use:
 
-For an interactive dialogue, omit the `-N`.
+`kupferbootstrap config profile init [optional-profile-name]`
 ```
+
+
+
 
 ## File Location
 
@@ -24,6 +48,11 @@ See also the `[paths]` section in your config.
 A config file is split into sections like so:
 
 ```toml
+#############################################
+# ⚠️ EXAMPLE ONLY — DO NOT COPY THIS CONFIG ⚠️
+# Use `kupferbootstrap config init` instead!
+#############################################
+
 [pkgbuilds]
 git_repo = "https://gitlab.com/kupfer/packages/pkgbuilds.git"
 git_branch = "dev"
@@ -57,12 +86,26 @@ you can inherit settings from another profile.
 This allows you to easily keep a number of slight variations of the same target profile around
 without the need to constantly modify your Kupferbootstrap configuration file.
 
-You can easily create new profiles with
-[kupferbootstrap config profile init](../../cli/config/#kupferbootstrap-config-profile-init).
+```{hint}
+Feel free to modify the default profile (`kupferbootstrap config profile set <key>`)
+instead of creating child-profiles if you don't need more than one device/flavour/etc.
+```
 
 Here's an example:
 
+```{warning}
+⚠️ **Do not copy this example directly.**  
+Generate your config with `kupferbootstrap config init` instead.  
+This example is for reference only.
+```
+
 ```toml
+#############################################
+# ⚠️ EXAMPLE ONLY — DO NOT COPY THIS CONFIG ⚠️
+# Use `kupferbootstrap config init` or
+# `kupferbootstrap config profile init` instead!
+#############################################
+
 [profiles]
 current = "graphical"
 
@@ -98,13 +141,18 @@ flavour = "gnome"
 hostname = "pocof1"
 ```
 
-The `current` key in the `profiles` section controlls which profile gets used by Kupferbootstrap by default.
+The `current` key in the `profiles` section controls which profile gets used by Kupferbootstrap by default.
 
 The first subsection (`profiles.default`) describes the `default` profile
-which gets created by [`kupferbootstrap config init`](../../cli/config/#kupferbootstrap-config-init).
+which gets created by [`kupferbootstrap config init`](../../cli/kupferbootstrap.config/#kupferbootstrap-config-init).
 
 Next, we have a `graphical` profile that defines a couple of graphical programs for all but the `recovery` profile,
 since that doesn't have a GUI.
+
+```{hint}
+Feel free to modify the default profile (`kupferbootstrap config profile set <key>`)
+instead of creating child-profiles if you don't need more than one device/flavour/etc.
+```
 
 ### `size_extra_mb`
 
@@ -118,7 +166,7 @@ Like `size_extra_mb`, `pkgs_include` will be merged with the parent profile's `p
 
 To exclude unwanted packages from being inherited from a parent profile, use `pkgs_exclude` in the child profile.
 
-```{hint}
+```{note}
 `pkgs_exclude` has no influence on Pacman's dependency resolution.
 It only blocks packages during image build that would usually be explicitly installed
 due to being listed in a parent profile or the selected flavour.
