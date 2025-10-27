@@ -6,7 +6,13 @@ import tarfile
 from typing import Generic, TypeVar
 
 from kupferbootstrap.config.state import config
-from kupferbootstrap.exec.file import get_temp_dir
+from kupferbootstrap.constants import ARCHES
+from kupferbootstrap.exec.cmd import run_cmd
+from kupferbootstrap.exec.file import (
+    get_temp_dir,
+    remove_file,
+    root_check_exists,
+)
 from kupferbootstrap.utils import download_file
 
 from .package import BinaryPackage, LocalPackage, RemotePackage
@@ -124,6 +130,64 @@ class LocalRepo(Repo[LocalPackage]):
 
     def acquire_db_file(self) -> str:
         return f"{self.resolved_url}/{self.name}.db".split("file://")[1]
+
+    def remove_package(
+        self,
+        pkgname: str | list[str],
+        *,
+        allow_missing: bool = False,
+        delete_files: bool = True,
+        prune_pacman_cache: bool = True,
+    ) -> bool:
+        if not self.scanned:
+            self.scan()
+        assert self.resolved_url is not None
+        repo_file = self.acquire_db_file()
+        repo_dir = os.path.dirname(repo_file)
+
+        if not isinstance(pkgname, list):
+            pkgname = [pkgname]
+
+        missing = []
+        to_remove: dict[str, BinaryPackage] = {}
+        pkg: BinaryPackage
+        for name in pkgname:
+            if name not in self.packages:
+                if allow_missing:
+                    missing.append(name)
+                    continue
+                raise Exception(
+                    f"Can't remove package {name!r}: pkg not found"
+                    f"in local repo {self.arch}/{self.name}"
+                )
+            pkg = self.packages[name]
+            to_remove[name] = pkg
+            del pkg
+        res = run_cmd(
+            ["repo-remove", repo_file, *to_remove.keys()],
+            attach_tty=False,
+            cwd=repo_dir,
+        )
+        if res.returncode:
+            raise Exception(
+                f"Failed to remove package {name} from repo DB {self.arch}/{self.name}: returncode {res.returncode}"
+            )
+        for pkg in to_remove.values():
+            if not delete_files:
+                break
+            pacman_caches: list[str] = []
+            if prune_pacman_cache:
+                _cache_dir = config.get_path("pacman")
+                _cache_arches = ARCHES if pkg.arch == "any" else [pkg.arch]
+                pacman_caches.extend(
+                    os.path.join(_cache_dir, arch) for arch in _cache_arches
+                )
+            for base_dir in (repo_dir, *pacman_caches):
+                pkg_file = os.path.join(base_dir, pkg.filename)
+                if root_check_exists(pkg_file):
+                    remove_file(pkg_file)
+            del pkg
+        return bool(not missing)
 
 
 class RemoteRepo(Repo[RemotePackage]):
