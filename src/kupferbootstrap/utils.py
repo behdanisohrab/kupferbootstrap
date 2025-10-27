@@ -12,7 +12,7 @@ import tarfile
 
 from dateutil.parser import parse as parsedate
 from shutil import which
-from typing import Any, Generator, IO, Optional, Union, Sequence
+from typing import Any, IO, Iterable, Optional, Union, Sequence
 
 from .exec.cmd import run_cmd, run_root_cmd
 
@@ -161,11 +161,16 @@ def get_gid(group: Union[int, str]) -> int:
 
 def read_files_from_tar(
     tar_file: str, files: Sequence[str]
-) -> Generator[tuple[str, IO], None, None]:
+) -> Iterable[tuple[str, IO[bytes]]]:
     assert os.path.exists(tar_file)
     with tarfile.open(tar_file) as index:
-        for path in files:
-            fd = index.extractfile(index.getmember(path))
+        # avoid seeking by sorting
+        tarinfos = sorted(
+            [(path, index.getmember(path)) for path in files],
+            key=lambda t: t[1].offset,
+        )
+        for path, tarinfo in tarinfos:
+            fd = index.extractfile(tarinfo)
             assert fd
             yield path, fd
 
