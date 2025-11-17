@@ -11,6 +11,7 @@ from kupferbootstrap.distro.repo import LocalRepo
 from ..pkgbuild import discover_pkgbuilds, Pkgbuild
 from .common import (
     get_thread_pool_executor,
+    validate_db_entry,
     validate_package_file,
     PackageStatus,
 )
@@ -89,7 +90,7 @@ def cmd_prune():
     default=None,
     help="Restrict to one or more repositories",
 )
-def cmd_prune_binary_repos(
+def cmd_prune_binary_files(
     remove_unknown: bool,
     remove_outdated: bool,
     remove_mismatched: bool,
@@ -269,5 +270,251 @@ def cmd_prune_binary_repos(
                 )
             continue
         pkg_file.unlink(missing_ok=True)
+
+    return 0
+
+
+@cmd_prune.command("db")
+@click.option(
+    "--remove-unknown",
+    is_flag=True,
+    show_default=True,
+    help="Delete packages not defined in PKGBUILDs.",
+)
+@click.option(
+    "--remove-outdated",
+    is_flag=True,
+    show_default=True,
+    help="Delete packages whose versions differ from their PKGBUILDs.",
+)
+@click.option(
+    "--remove-missing",
+    is_flag=True,
+    show_default=True,
+    default=True,
+    help="Remove DB entries for files that don't exist on disk.",
+)
+@click.option(
+    "--remove-wrong-package",
+    is_flag=True,
+    show_default=True,
+    help="Remove DB entries pointing to files containing different packages.",
+)
+@click.option(
+    "-n",
+    "--noop",
+    is_flag=True,
+    show_default=True,
+    help="Show what would be removed but don't modify DB.",
+)
+@click.option(
+    "--noconfirm",
+    is_flag=True,
+    show_default=True,
+    help="Skip confirmation prompt.",
+)
+@click.option(
+    "--remove-files",
+    is_flag=True,
+    show_default=True,
+    default=False,
+    help="Delete associated files along with their DB entries if existing",
+)
+@click.option(
+    "-j",
+    "--threads",
+    default=0,
+    help="Run in parallel. Pass 0 to use number of logical cores.",
+)
+@click.option(
+    "-a",
+    "--arch",
+    "arches",
+    multiple=True,
+    default=ARCHES,
+    help="Restrict to one or more architectures",
+)
+@click.option(
+    "-r",
+    "--repo",
+    "repos",
+    multiple=True,
+    default=None,
+    help="Restrict to one or more repositories",
+)
+def cmd_prune_db_entries(
+    remove_unknown: bool,
+    remove_outdated: bool,
+    remove_missing: bool,
+    remove_wrong_package: bool,
+    remove_files: bool,
+    noop: bool,
+    noconfirm: bool,
+    threads: int = 0,
+    arches: list[str] = ARCHES,
+    repos: list[str] | None = None,
+):
+    """Clean up repo databases by removing entries for missing or mismatched files."""
+    from kupferbootstrap.distro.repo import LocalRepo, LocalPackage
+
+    pool = get_thread_pool_executor(threads)
+
+    # Structure: {repo_obj: [(pkg, reason), ...]}
+    to_remove: dict[LocalRepo, list[tuple[LocalPackage, str]]] = {}
+    repo_cache: dict[str, dict[str, LocalRepo]] = {}
+
+    def check_pkg(
+        pkg: LocalPackage, repo_obj: LocalRepo
+    ) -> tuple[LocalPackage, str] | None:
+        pkgname = pkg.name
+        result = validate_db_entry(
+            pkg=pkg,
+            repo_obj=repo_obj,
+        )
+        repo_name = repo_obj.name
+        arch = repo_obj.arch
+        should_remove = False
+        reason = ""
+
+        if result.status == PackageStatus.FILE_MISSING and remove_missing:
+            should_remove = True
+            reason = result.message
+        elif (
+            result.status == PackageStatus.WRONG_PACKAGE_IN_FILE
+            and remove_wrong_package
+        ):
+            should_remove = True
+            reason = result.message
+
+        if should_remove:
+            logging.debug(
+                f"marking for DB removal: {arch}/{repo_name}/{pkgname}: {reason}"
+            )
+            return pkg, reason
+        elif result.is_abnormal:
+            logging.warning(
+                f"Ignoring: {arch}/{repo_name}/{pkgname}: {result.status} {reason}"
+            )
+        return None
+
+    async def check_repo(
+        repo_obj: LocalRepo,
+    ) -> tuple[str, dict[LocalPackage, str]]:
+        repo_name = repo_obj.name
+        repo_cache[repo_obj.arch][repo_name] = repo_obj
+
+        # pkginfos = asyncio.run(_gather_pkginfos(files))
+        loop = asyncio.get_running_loop()
+        logging.info(
+            f"Checking {repo_obj.arch}/{repo_name} ({len(repo_obj.packages)} packages)"
+        )
+        # Check each DB entry
+        promises = (
+            loop.run_in_executor(pool, check_pkg, pkg, repo_obj)
+            for pkg in repo_obj.packages.values()
+        )
+        return repo_name, dict(t for t in await asyncio.gather(*promises) if t)
+
+    async def check_arch(
+        arch: str,
+    ) -> tuple[str, dict[str, dict[LocalPackage, str]]]:
+        repo_cache[arch] = {}
+        distro = get_kupfer_local(arch=arch, scan=True, in_chroot=False)
+        promises = (
+            check_repo(repo_obj)
+            for repo_name, repo_obj in distro.repos.items()
+            if (not repos) or repo_name in repos
+        )
+        return arch, dict(await asyncio.gather(*promises))
+
+    async def check_arches(
+        arches: list[str],
+    ) -> dict[str, dict[str, dict[LocalPackage, str]]]:
+        return dict(
+            await asyncio.gather(*(check_arch(arch) for arch in arches))
+        )
+
+    arches = sorted(set(arches or ARCHES))
+    results: dict[str, dict[str, dict[LocalPackage, str]]] = asyncio.run(
+        check_arches(arches)
+    )
+    for arch in results:
+        for repo_name, repo_issues in results[arch].items():
+            repo_obj = repo_cache[arch][repo_name]
+            if repo_issues:
+                to_remove[repo_obj] = []
+            for pkg, reason in repo_issues.items():
+                to_remove[repo_obj].append((pkg, reason))
+
+    if not to_remove:
+        click.echo(
+            click.style(
+                "Nothing to remove, all DB entries valid! 🎉",
+                fg="green",
+                bold=True,
+            )
+        )
+        return 0
+
+    # Display what will be removed
+    total_count = sum(len(pkgs) for pkgs in to_remove.values())
+    click.echo(
+        click.style(
+            f"\nGathered {total_count} DB entries for removal:\n",
+            fg="yellow",
+            bold=True,
+        )
+    )
+
+    for repo_obj, entries in sorted(
+        to_remove.items(), key=lambda x: f"{x[0].arch}/{x[0].name}"
+    ):
+        click.echo(
+            click.style(
+                f"\n{repo_obj.arch}/{repo_obj.name}:",
+                fg="magenta",
+                bold=True,
+            )
+        )
+        for pkg, reason in entries:
+            click.echo(
+                f"  {pkg.name} ({pkg.version}): "
+                + click.style(reason, fg="yellow")
+            )
+
+    print("")
+
+    if not (noconfirm or noop):
+        msg = click.style(
+            f"Really remove these {total_count} DB entries?",
+            fg="red",
+            bold=True,
+        )
+        if not click.confirm(msg):
+            logging.info("User aborted.")
+            return 1
+
+    # Perform removal
+    for repo_obj, entries in to_remove.items():
+        pkg_names = [pkg.name for pkg, _ in entries]
+
+        if noop:
+            logging.info(
+                f"Would remove {len(pkg_names)} entries from "
+                f"{repo_obj.arch}/{repo_obj.name}: {', '.join(pkg_names)}"
+            )
+            continue
+
+        # Remove from DB without deleting files
+        repo_obj.remove_package(
+            pkg_names,
+            delete_files=False,
+            prune_pacman_cache=False,
+            allow_missing=True,
+        )
+
+        logging.info(
+            f"Removed {len(pkg_names)} entries from {repo_obj.arch}/{repo_obj.name}"
+        )
 
     return 0
