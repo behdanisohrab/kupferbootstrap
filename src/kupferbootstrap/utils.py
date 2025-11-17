@@ -11,6 +11,7 @@ import subprocess
 import tarfile
 
 from dateutil.parser import parse as parsedate
+from pathlib import Path
 from shutil import which
 from typing import Any, IO, Iterable, Optional, Union, Sequence
 
@@ -159,8 +160,50 @@ def get_gid(group: Union[int, str]) -> int:
     return grp.getgrnam(group).gr_gid
 
 
-def read_files_from_tar(
-    tar_file: str, files: Sequence[str]
+def _read_files_from_tar_cli(
+    tar_file: str | Path,
+    files: Sequence[str],
+    *,
+    allow_stdout: bool = True,
+) -> Iterable[tuple[str, IO[bytes]]]:
+    from io import BytesIO
+    from .exec.file import get_temp_dir
+
+    if not files:
+        raise Exception(
+            f"Tried to extract empty list of files from {tar_file}"
+        )
+    cmd = ["tar", "-xf", str(tar_file)]
+    base_dir: Path | None
+    single_file: str | None = None
+    if len(files) == 1 and allow_stdout:
+        cmd.append("--to-stdout")
+        single_file = files[0]
+    else:
+        base_dir = Path(get_temp_dir(mode=None)).resolve()
+        assert base_dir.is_dir()
+        cmd.extend(["-C", str(base_dir)])
+    cmd.extend(["--", *files])
+    result = subprocess.run(cmd, capture_output=True, check=bool(single_file))
+    if single_file:
+        yield (single_file, BytesIO(result.stdout))
+        return
+    assert base_dir
+    for filename in files:
+        fpath = (base_dir / filename).resolve()
+        if not str(fpath).startswith(str(base_dir) + "/"):
+            raise Exception(
+                f"Path injection attack: {filename=} {base_dir=}; {fpath=}"
+            )
+        if not fpath.exists():
+            raise Exception(
+                f"File {filename} was apparently not contained in archive {tar_file}"
+            )
+        yield (filename, fpath.open(mode="rb"))
+
+
+def _read_files_from_tar_native(
+    tar_file: str | Path, files: Sequence[str]
 ) -> Iterable[tuple[str, IO[bytes]]]:
     assert os.path.exists(tar_file)
     with tarfile.open(tar_file) as index:
@@ -173,6 +216,9 @@ def read_files_from_tar(
             fd = index.extractfile(tarinfo)
             assert fd
             yield path, fd
+
+
+read_files_from_tar = _read_files_from_tar_cli  # this is currently much, much faster for some reason
 
 
 def download_file(path: str, url: str, update: bool = True):
