@@ -1,63 +1,24 @@
-import logging
-from pathlib import Path
-from typing import Iterable, TypeAlias
-
+import asyncio
 import click
+import logging
+
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
+from multiprocessing import cpu_count
+from pathlib import Path
+
 
 from kupferbootstrap.constants import ARCHES
-from kupferbootstrap.distro.distro import get_kupfer_local
+from kupferbootstrap.config.state import config
+from kupferbootstrap.distro.distro import LocalDistro, get_kupfer_local
 from kupferbootstrap.distro.repo import LocalPackage, LocalRepo
 from kupferbootstrap.utils import (
     sha256sum as compute_checksum,
-    read_files_from_tar,
 )
 
 from ..build import add_file_to_repo, init_prebuilts
-from ..pkgbuild import discover_pkgbuilds, Pkgbuild
-
-PkginfoParsed: TypeAlias = dict[str, str | list[str]]
-
-
-def parse_pkginfo(pkginfo_txt: str, filename: str) -> PkginfoParsed:
-    assert isinstance(pkginfo_txt, str), "parser input must be string"
-    pkginfo: dict[str, str | list[str]] = {}
-    sep = " = "
-    for line in pkginfo_txt.strip().splitlines(keepends=False):
-        line = line.strip()
-        if line.startswith("#"):
-            continue
-        if sep not in line:
-            logging.warning(f"{filename}: ignoring unparsable line {line!r}")
-            continue
-        val: str | list[str]
-        key, val = line.split(sep, 1)
-        if key in pkginfo:
-            current = pkginfo[key]
-            if not isinstance(current, list):
-                val = [current, val]
-            else:
-                val = [*current, val]
-        pkginfo[key] = val
-    return pkginfo
-
-
-def get_pkginfo(pkg_file: Path) -> PkginfoParsed:
-    try:
-        pkginfo_txt = ""
-        for path, fd in read_files_from_tar(str(pkg_file), files=[".PKGINFO"]):
-            pkginfo_txt = fd.read().decode()
-            break
-        else:
-            raise Exception(".PKGINFO not found in pkg archive")
-        pkginfo = parse_pkginfo(pkginfo_txt, filename=pkg_file.name)
-        # let the KeyError throw if unset
-        _ = pkginfo["pkgname"]
-        _ = pkginfo["pkgver"]
-    except Exception as ex:
-        raise Exception(
-            f"Failed to parse PKGINFO from {pkg_file}: {ex}"
-        ) from ex
-    return pkginfo
+from ..pkgbuild import discover_pkgbuilds
+from .common import PkginfoParsed, get_pkginfo
 
 
 @click.group("binary")
@@ -373,6 +334,15 @@ def cmd_remove_binary_pkgs(
     return 0
 
 
+async def _checksum(f: Path | str) -> str:
+    logging.debug(f"Checksumming file {f}")
+    return compute_checksum(f)
+
+
+def _get_pkginfo(pkg_file: Path):
+    return get_pkginfo(pkg_file)
+
+
 @cmd_binary.command("list")
 @click.option(
     "--arch", type=click.Choice(ARCHES), help="Filter by architecture."
@@ -383,218 +353,237 @@ def cmd_remove_binary_pkgs(
     is_flag=True,
     help="Show version and checksum information.",
 )
+@click.option(
+    "--checksum",
+    is_flag=True,
+    help="Compare checksums",
+)
+@click.option(
+    "--only-abnormal",
+    is_flag=True,
+    help="Hide packages that match their DB entry and checksum",
+)
+@click.option(
+    "-j",
+    "--threads",
+    type=int,
+    default=None,
+)
 def cmd_list_binary_pkgs(
     arch: str | None,
     verbose: bool,
+    checksum: bool = False,
+    threads: int | None = None,
+    only_abnormal: bool = True,
 ):
     """List packages present in repo directories and check against repo databases."""
-    arches = [arch] if arch else sorted(ARCHES)
-    for a in arches:
-        distro = get_kupfer_local(arch=a, scan=True, in_chroot=False)
-        for repo_name, repo_obj in distro.repos.items():
-            base = Path(repo_obj.resolved_url.split("file://")[1])
-            click.echo(
-                click.style(
-                    f"\n{a}/{repo_name}: {base}\n",
-                    fg="magenta",
-                )
-            )
-            files = sorted(base.glob("*.pkg.tar.*"))
-            for pkg_file in files:
-                pkg = next(
-                    (
-                        p
-                        for p in repo_obj.packages.values()
-                        if p.filename == pkg_file.name
-                    ),
-                    None,
-                )
-                if not pkg:
-                    status = click.style("not in DB", fg="yellow", bold=True)
-                else:
-                    checksum_ok = compute_checksum(
-                        pkg_file
-                    ) == compute_checksum(pkg_file)
-                    status = (
-                        click.style("ok", fg="green", bold=True)
-                        if checksum_ok
-                        else click.style(
-                            "checksum mismatch", fg="red", bold=True
-                        )
-                    )
-                msg = f"{pkg_file.name}: {status}"
-                if verbose and pkg:
-                    msg += f"  ({pkg.version})"
-                click.echo(msg)
-    return 0
+    if threads is None:
+        threads = config.file.build.threads
+    threads = threads or cpu_count()
+    logging.debug(f"Running with {threads=}")
+    pool = ThreadPoolExecutor(threads)
 
-
-@cmd_binary.command("prune")
-@click.option(
-    "--remove-unknown",
-    is_flag=True,
-    show_default=True,
-    help="Delete packages not defined in PKGBUILDs.",
-)
-@click.option(
-    "--remove-outdated",
-    is_flag=True,
-    show_default=True,
-    help="Delete packages whose versions differ from their PKGBUILDs.",
-)
-@click.option(
-    "--remove-untracked/--no-remove-untracked",
-    is_flag=True,
-    default=True,
-    show_default=True,
-    help="Delete packages not present in repo DB.",
-)
-@click.option(
-    "--remove-mismatched/--no-remove-mismatched",
-    is_flag=True,
-    show_default=True,
-    help="Delete packages whose checksums differ from DB entries.",
-)
-@click.option(
-    "-n",
-    "--noop",
-    is_flag=True,
-    show_default=True,
-    help="Show what would be deleted but don’t remove anything.",
-)
-@click.option(
-    "--noconfirm",
-    is_flag=True,
-    show_default=True,
-    help="Skip confirmation prompt.",
-)
-@click.option(
-    "--strict-pkgbuild-arches",
-    is_flag=True,
-    help="Strictly validate PKGBUILD specified arches - normally only 'any' vs others are enforced",
-)
-def cmd_prune_binary_repos(
-    remove_unknown: bool,
-    remove_untracked: bool,
-    remove_mismatched: bool,
-    remove_outdated: bool,
-    strict_pkgbuild_arches: bool,
-    noop: bool,
-    noconfirm: bool,
-):
-    """Clean up binary repos by removing obsolete, untracked, or mismatched packages."""
-    to_delete: list[tuple[Path, str]] = []
-    pkgbuilds: dict[str, Pkgbuild] | None = None
-    for arch in sorted(ARCHES):
-        distro = get_kupfer_local(arch=arch, scan=True, in_chroot=False)
-        for repo_name, repo_obj in distro.repos.items():
-
-            def _check(pkg_file: Path) -> str | None:
-                nonlocal pkgbuilds
-                file_repr = f"{arch}/{repo_name}/{pkg_file.name}"
-                pkg = next(
-                    (
-                        p
-                        for p in repo_obj.packages.values()
-                        if p.filename == pkg_file.name
-                    ),
-                    None,
-                )
-                if not pkg:
-                    if remove_untracked:
-                        return "Package file not found in DB"
-                else:
-                    if remove_mismatched:
-                        db_checksum = compute_checksum(pkg_file)
-                        if db_checksum != compute_checksum(pkg_file):
-                            return "Checksum mismatches DB"
-                if remove_unknown or remove_outdated:
-                    pkginfo = get_pkginfo(pkg_file)
-                    pkgname = pkginfo["pkgname"]
-                    pkgver = pkginfo["pkgver"]
-                    assert pkgname and isinstance(pkgname, str)
-
-                    if pkgbuilds is None:
-                        pkgbuilds = discover_pkgbuilds()
-                    if pkgname not in pkgbuilds:
-                        msg = f"{pkgname!r} not found in PKGBUILDs"
-                        if remove_unknown:
-                            return msg
-                        # otherwise there's nothing left to compare
-                        logging.warning(f"{file_repr}: {msg}; skipping")
-                        return ""
-                    pkgbuild = pkgbuilds[pkgname]
-                    if pkgbuild.version != pkgver:
-                        msg = f"Version differs: binary: {pkgver}, PKGBUILD: {pkgbuild.version}"
-                        if remove_outdated:
-                            return msg
-                        logging.warning(f"{file_repr}: {msg}")
-                    if _arch := pkginfo.get("arch"):
-                        msg = f"Arches mismatch: binary: {_arch!r}, PKGBUILD: {pkgbuild.arches}"
-                        if (_arch == "any") != ("any" in pkgbuild.arches):
-                            return msg
-                        if _arch not in pkgbuild.arches:
-                            if strict_pkgbuild_arches:
-                                return msg
-                            logging.warning(f"{file_repr}: {msg}; skipping")
-                return ""
-
-            base = Path(repo_obj.resolved_url.split("file://")[1])
-            files = sorted(base.glob("*.pkg.tar.*"))
-            logging.debug(f"Working on {arch}/{repo_name}: {len(files)} files")
-            for pkg_file in files:
-                reason = _check(pkg_file)
-                if reason:
-                    logging.debug(
-                        f"marking for deletion: {arch}/{repo_name}/{pkg_file.name}: {reason}"
-                    )
-                    to_delete.append((pkg_file, reason))
-
-    if not to_delete:
-        click.echo(
-            click.style(
-                "Nothing to delete, everything clean! 🎉",
-                fg="green",
-                bold=True,
-            )
-        )
-        return 0
-
-    click.echo(
-        click.style(
-            f"\nGathered {len(to_delete)} files for deletion:\n",
-            fg="yellow",
-            bold=True,
-        )
-    )
-    for pkg_file, reason in to_delete:
-        click.echo(
-            f"{'/'.join(str(pkg_file).rsplit('/', 3)[-3:])}: "
-            + click.style(
-                reason,
+    def _get_result_msg(
+        pkg_file: Path,
+        *,
+        repo_obj: LocalRepo,
+        pkginfos: dict[str, PkginfoParsed],
+        files_seen: set[str],
+        names_seen: set[str],
+    ) -> tuple[str, str] | None:
+        files_seen.add(pkg_file.name)
+        pkginfo = _get_pkginfo(pkg_file)
+        pkginfos[pkg_file.name] = pkginfo
+        pkgname = pkginfo["pkgname"]
+        assert isinstance(pkgname, str) and pkgname
+        names_seen.add(pkgname)
+        pkg = repo_obj.packages.get(pkgname)
+        repo_name = repo_obj.name
+        arch = repo_obj.arch
+        if not pkg:
+            status = click.style(
+                f"Package {pkgname!r} not found in repo DB {arch}/{repo_name}",
                 fg="yellow",
                 bold=True,
             )
-        )
-    print("")
+        elif pkg.filename.rsplit("/", 1)[-1] != pkg_file.name:
+            _missing = (
+                " (which is missing)"
+                if not Path(pkg.acquire()).exists()
+                else ""
+            )
+            status = click.style(
+                f"Differs from {arch}/{repo_name} repo DB entry "
+                f"for {pkgname}: expected {pkg.filename!r}{_missing}",
+                fg="yellow",
+                bold=True,
+            )
+        elif checksum:
+            assert pkg.filename in files_seen
+            assert pkg._desc
+            checksum_ok = pkg._desc["SHA256SUM"] == compute_checksum(pkg_file)
+            if checksum_ok and only_abnormal:
+                return None
+            status = (
+                click.style("checksums match", fg="green", bold=True)
+                if checksum_ok
+                else click.style("checksum mismatch", fg="red", bold=True)
+            )
+            if pkg.version != (pkgver := pkginfo["pkgver"]):
+                status += click.style(
+                    f"; versions mismatch: file: {pkgver!r}, DB: {pkg.version!r}",
+                    fg="red",
+                    bold=True,
+                )
+            if pkg.arch != (pkgarch := pkginfo["arch"]):
+                status += click.style(
+                    f"; arches mismatch: file: {pkgarch!r}, DB: {pkg.arch!r}",
+                    fg="red",
+                    bold=True,
+                )
+        else:
+            if only_abnormal:
+                return None
+            status = click.style("File exists", fg="green", bold=True)
+        msg = f"{pkg_file.name}: {status}"
+        if verbose and pkg:
+            msg += f"  ({pkg.version})"
+        return pkg_file.name, msg
 
-    if not (noconfirm or noop):
-        msg = click.style(
-            f"Really delete these {len(to_delete)} files?", fg="red", bold=True
-        )
-        if not click.confirm(msg):
-            logging.info("User aborted.")
-            return 1
+    async def scan_repo(
+        *,
+        repo_name: str,
+        repo_obj: LocalRepo,
+    ) -> tuple[str, list[str]]:
+        loop = asyncio.get_running_loop()
+        repo_obj.resolve_url
+        base = Path(repo_obj.resolved_url.split("file://")[1])
+        files = sorted(base.glob("*.pkg.tar.*"))
+        names_seen: set[str] = set()
+        files_seen: set[str] = set()
+        pkginfos: dict[str, PkginfoParsed] = {}
 
-    for pkg_file, _ in to_delete:
-        if noop:
-            if pkg_file.exists():
-                logging.info(f"Would remove {pkg_file}")
+        logging.info(
+            f"Scanning {repo_obj.arch}/{repo_name} ({len(files)} files)"
+        )
+
+        def _get_result_threaded(**kwargs):
+            return loop.run_in_executor(
+                pool, partial(_get_result_msg, **kwargs)
+            )
+
+        file_promises = (
+            _get_result_threaded(
+                pkg_file=pkg_file,
+                repo_obj=repo_obj,
+                files_seen=files_seen,
+                names_seen=names_seen,
+                pkginfos=pkginfos,
+            )
+            for pkg_file in files
+        )
+        promise = asyncio.gather(*file_promises)
+        results: dict[str, str] = dict(t for t in (await promise) if t)
+
+        for pkgname, pkg in repo_obj.packages.items():
+            if pkgname in names_seen and pkg.filename in files_seen:
+                assert only_abnormal or pkg.filename in results
+                continue
+            if pkgname not in names_seen:
+                if pkg.filename in files_seen:
+                    pkginfo = pkginfos[pkg.filename]
+                    status = click.style(
+                        f"file found but contains wrong package: {pkginfo['pkgname']}",
+                        fg="red",
+                        bold=True,
+                    )
+                else:
+                    status = click.style(
+                        f"no file containing package {pkgname!r} found",
+                        fg="yellow",
+                        bold=True,
+                    )
+            else:
+                assert pkg.filename not in files_seen
+                status = click.style(
+                    f"File not found but other files found for package {pkg.name}",
+                    fg="red",
+                    bold=True,
+                )
+            if pkg.filename not in results:
+                results[pkg.filename] = status
             else:
                 logging.warning(
-                    f"Wouldn't remove {pkg_file} as it's already missing from disk"
+                    f"Skipping duplicate status: exisiting: {results[pkg.filename]!r}; duplicate: {status!r}"
                 )
-            continue
-        pkg_file.unlink(missing_ok=True)
+        logging.debug(f"Done parsing {repo_obj.arch}/{repo_obj.name}")
+        return repo_name, list(results.values())
+
+    distros: dict[str, LocalDistro] = {}
+
+    async def scan_arch(
+        arch: str,
+        *,
+        distros: dict[str, LocalDistro],
+    ) -> tuple[str, dict[str, list[str]]]:
+        distro = get_kupfer_local(arch=arch, scan=True, in_chroot=False)
+        distros[arch] = distro
+        promises = [
+            scan_repo(
+                repo_name=repo_name,
+                repo_obj=repo_obj,
+            )
+            for repo_name, repo_obj in distro.repos.items()
+        ]
+        results: dict[str, list[str]] = dict(await asyncio.gather(*promises))
+        logging.debug(f"Done parsing {arch=}")
+        return arch, results
+
+    async def scan_arches(
+        arches: list[str],
+        distros: dict[str, LocalDistro] | None = None,
+        **kwargs,
+    ) -> dict[str, dict[str, list[str]]]:
+        distros = {} if distros is None else distros
+        arch_futures = [
+            scan_arch(arch, distros=distros, **kwargs) for arch in arches
+        ]
+        return dict(await asyncio.gather(*arch_futures))
+
+    arches = [arch] if arch else sorted(ARCHES)
+    results: dict[str, dict[str, list[str]]]
+
+    async def _run():
+        return await scan_arches(
+            arches=arches,
+            distros=distros,
+        )
+
+    loop = asyncio.get_event_loop()
+    results = loop.run_until_complete(_run())
+
+    content_shown = False
+    for arch in arches:
+        arch_results = results[arch]
+        distro = distros[arch]
+        for repo_name, msgs in arch_results.items():
+            if only_abnormal and not msgs:
+                continue
+            repo_obj = distro.repos[repo_name]
+            base = Path(repo_obj.resolved_url.split("file://")[1])
+            click.echo(
+                click.style(
+                    f"\n{arch}/{repo_name}: {base}\n",
+                    fg="magenta",
+                )
+            )
+            for msg in msgs:
+                content_shown = True
+                click.echo(msg)
+
+    if not content_shown:
+        click.echo(
+            click.style("\nNo packages to display", fg="yellow", bold=True)
+        )
 
     return 0
