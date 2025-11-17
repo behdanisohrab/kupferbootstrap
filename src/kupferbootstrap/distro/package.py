@@ -71,14 +71,19 @@ class BinaryPackage(PackageInfo):
 
 
 class LocalPackage(BinaryPackage):
-    def acquire(self) -> str:
+    def get_local_path(self) -> str:
         assert (
             self.resolved_url
             and self.filename
             and self.filename in self.resolved_url
         )
-        path = f"{self.resolved_url.split('file://')[1]}"
-        assert os.path.exists(path) or print(path)
+        return self.resolved_url.split("file://")[1]
+
+    def acquire(self) -> str:
+        path = self.get_local_path()
+        assert os.path.exists(path), (
+            f"Local package {path} was expected to exist"
+        )
         return path
 
 
