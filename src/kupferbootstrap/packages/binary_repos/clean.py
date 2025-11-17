@@ -1,19 +1,29 @@
 import logging
 from pathlib import Path
 
+import asyncio
 import click
 
 from kupferbootstrap.constants import ARCHES
 from kupferbootstrap.distro.distro import get_kupfer_local
-from kupferbootstrap.utils import (
-    sha256sum as compute_checksum,
-)
+from kupferbootstrap.distro.repo import LocalRepo
 
 from ..pkgbuild import discover_pkgbuilds, Pkgbuild
-from .common import get_pkginfo
+from .common import (
+    get_thread_pool_executor,
+    validate_package_file,
+    PackageStatus,
+)
 
 
-# @cmd_binary.command("prune")
+@click.group("prune")
+def cmd_prune():
+    """
+    Prune orphaned binary package files or repo DB entries
+    """
+
+
+@cmd_prune.command("files")
 @click.option(
     "--remove-unknown",
     is_flag=True,
@@ -44,7 +54,7 @@ from .common import get_pkginfo
     "--noop",
     is_flag=True,
     show_default=True,
-    help="Show what would be deleted but don’t remove anything.",
+    help="Show what would be deleted but don't remove anything.",
 )
 @click.option(
     "--noconfirm",
@@ -57,82 +67,161 @@ from .common import get_pkginfo
     is_flag=True,
     help="Strictly validate PKGBUILD specified arches - normally only 'any' vs others are enforced",
 )
+@click.option(
+    "-j",
+    "--threads",
+    default=0,
+    help="Run in parallel. Pass 0 to use number of logical cores.",
+)
+@click.option(
+    "-a",
+    "--arch",
+    "arches",
+    multiple=True,
+    default=ARCHES,
+    help="Restrict to one or more architectures",
+)
+@click.option(
+    "-r",
+    "--repo",
+    "repos",
+    multiple=True,
+    default=None,
+    help="Restrict to one or more repositories",
+)
 def cmd_prune_binary_repos(
     remove_unknown: bool,
-    remove_untracked: bool,
-    remove_mismatched: bool,
     remove_outdated: bool,
+    remove_mismatched: bool,
+    remove_untracked: bool,
     strict_pkgbuild_arches: bool,
     noop: bool,
     noconfirm: bool,
+    threads: int = 0,
+    arches: list[str] | None = None,
+    repos: list[str] | None = None,
 ):
     """Clean up binary repos by removing obsolete, untracked, or mismatched packages."""
     to_delete: list[tuple[Path, str]] = []
     pkgbuilds: dict[str, Pkgbuild] | None = None
-    for arch in sorted(ARCHES):
-        distro = get_kupfer_local(arch=arch, scan=True, in_chroot=False)
-        for repo_name, repo_obj in distro.repos.items():
 
-            def _check(pkg_file: Path) -> str | None:
-                nonlocal pkgbuilds
-                file_repr = f"{arch}/{repo_name}/{pkg_file.name}"
-                pkg = next(
-                    (
-                        p
-                        for p in repo_obj.packages.values()
-                        if p.filename == pkg_file.name
-                    ),
-                    None,
-                )
-                if not pkg:
-                    if remove_untracked:
-                        return "Package file not found in DB"
+    pool = get_thread_pool_executor(threads)
+
+    if remove_unknown or remove_outdated:
+        pkgbuilds = discover_pkgbuilds()
+
+    arches = sorted(set(arches or ARCHES))
+
+    async def _check_repo(
+        arch: str,
+        repo_obj: LocalRepo,
+    ) -> tuple[str, dict[Path, str | None]]:
+        repo_name = repo_obj.name
+
+        def _check(pkg_file: Path) -> str | None:
+            file_repr = f"{arch}/{repo_name}/{pkg_file.name}"
+
+            # Validate the package file
+            result = validate_package_file(
+                pkg_file=pkg_file,
+                repo_obj=repo_obj,
+                check_checksum=remove_mismatched,
+                pkgbuilds=pkgbuilds,
+                strict_pkgbuild_arches=strict_pkgbuild_arches,
+            )
+            if pkg_file.name.startswith("initsquared"):
+                logging.debug(f"Got {result=}")
+            # Determine if we should delete based on status and flags
+            if result.status == PackageStatus.NOT_IN_DB and remove_untracked:
+                return "Package file not found in DB"
+
+            if (
+                result.status == PackageStatus.CHECKSUM_MISMATCH
+                and remove_mismatched
+            ):
+                return result.message
+
+            if (
+                result.status == PackageStatus.NOT_IN_PKGBUILD
+                and remove_unknown
+            ):
+                return result.message
+
+            if result.status == PackageStatus.VERSION_MISMATCH:
+                if remove_outdated:
+                    return result.message
                 else:
-                    if remove_mismatched:
-                        db_checksum = compute_checksum(pkg_file)
-                        if db_checksum != compute_checksum(pkg_file):
-                            return "Checksum mismatches DB"
-                if remove_unknown or remove_outdated:
-                    pkginfo = get_pkginfo(pkg_file)
-                    pkgname = pkginfo["pkgname"]
-                    pkgver = pkginfo["pkgver"]
-                    assert pkgname and isinstance(pkgname, str)
+                    logging.warning(f"{file_repr}: {result.message}; skipping")
 
-                    if pkgbuilds is None:
-                        pkgbuilds = discover_pkgbuilds()
-                    if pkgname not in pkgbuilds:
-                        msg = f"{pkgname!r} not found in PKGBUILDs"
-                        if remove_unknown:
-                            return msg
-                        # otherwise there's nothing left to compare
-                        logging.warning(f"{file_repr}: {msg}; skipping")
-                        return ""
-                    pkgbuild = pkgbuilds[pkgname]
-                    if pkgbuild.version != pkgver:
-                        msg = f"Version differs: binary: {pkgver}, PKGBUILD: {pkgbuild.version}"
-                        if remove_outdated:
-                            return msg
-                        logging.warning(f"{file_repr}: {msg}")
-                    if _arch := pkginfo.get("arch"):
-                        msg = f"Arches mismatch: binary: {_arch!r}, PKGBUILD: {pkgbuild.arches}"
-                        if (_arch == "any") != ("any" in pkgbuild.arches):
-                            return msg
-                        if _arch not in pkgbuild.arches:
-                            if strict_pkgbuild_arches:
-                                return msg
-                            logging.warning(f"{file_repr}: {msg}; skipping")
-                return ""
+            if result.status == PackageStatus.ARCH_MISMATCH:
+                if strict_pkgbuild_arches:
+                    return result.message
+                else:
+                    logging.warning(f"{file_repr}: {result.message}; skipping")
 
-            base = Path(repo_obj.resolved_url.split("file://")[1])
-            files = sorted(base.glob("*.pkg.tar.*"))
-            logging.debug(f"Working on {arch}/{repo_name}: {len(files)} files")
-            for pkg_file in files:
-                reason = _check(pkg_file)
+            # Log warnings for issues we're not acting on
+            if (
+                result.status != PackageStatus.NOT_IN_DB
+            ) and result.is_abnormal:
+                if (
+                    result.status == PackageStatus.NOT_IN_PKGBUILD
+                    and not remove_unknown
+                ):
+                    logging.warning(f"{file_repr}: {result.message}; skipping")
+
+            return None
+
+        def _check_and_log(pkg_file: Path) -> tuple[Path, str | None]:
+            reason = _check(pkg_file)
+            if reason:
+                to_delete.append((pkg_file, reason))
+            return pkg_file, reason
+
+        base = Path(repo_obj.resolved_url.split("file://")[1])
+        files = sorted(base.glob("*.pkg.tar.*"))
+
+        async def _run_check_loop() -> list[tuple[Path, str | None]]:
+            loop = asyncio.get_running_loop()
+            promise = asyncio.gather(
+                *(
+                    loop.run_in_executor(pool, _check_and_log, pkg_file)
+                    for pkg_file in files
+                )
+            )
+            logging.info(f"Working on {arch}/{repo_name}: {len(files)} files")
+            return list(await promise)
+
+        reasons = await _run_check_loop()
+        return repo_name, dict(reasons)
+
+    async def _check_arch(
+        arch: str,
+    ) -> tuple[str, dict[str, dict[Path, str | None]]]:
+        distro = get_kupfer_local(arch=arch, scan=True, in_chroot=False)
+        data = await asyncio.gather(
+            *(
+                _check_repo(arch, repo)
+                for repo in distro.repos.values()
+                if (not repos) or repo.name in repos
+            )
+        )
+        return arch, dict(data)
+
+    async def _check_arches() -> dict[str, dict[str, dict[Path, str | None]]]:
+        return dict(
+            await asyncio.gather(*(_check_arch(arch) for arch in arches))
+        )
+
+    results: dict[str, dict[str, dict[Path, str | None]]] = asyncio.run(
+        _check_arches()
+    )
+    for arch in results:
+        for repo_name, reasons in results[arch].items():
+            for pkg_file, reason in reasons.items():
                 if reason:
                     logging.debug(
                         f"marking for deletion: {arch}/{repo_name}/{pkg_file.name}: {reason}"
                     )
-                    to_delete.append((pkg_file, reason))
 
     if not to_delete:
         click.echo(

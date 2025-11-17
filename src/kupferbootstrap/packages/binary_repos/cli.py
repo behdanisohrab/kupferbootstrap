@@ -2,9 +2,7 @@ import asyncio
 import click
 import logging
 
-from concurrent.futures import ThreadPoolExecutor
 from functools import partial
-from multiprocessing import cpu_count
 from pathlib import Path
 
 
@@ -18,7 +16,7 @@ from kupferbootstrap.utils import (
 
 from ..build import add_file_to_repo, init_prebuilts
 from ..pkgbuild import discover_pkgbuilds
-from .common import PkginfoParsed, get_pkginfo
+from .common import PkginfoParsed, get_pkginfo, get_thread_pool_executor
 
 
 @click.group("binary")
@@ -368,6 +366,7 @@ def _get_pkginfo(pkg_file: Path):
     "--threads",
     type=int,
     default=None,
+    help="Run in parallel. Pass 0 to use number of logical cores.",
 )
 def cmd_list_binary_pkgs(
     arch: str | None,
@@ -378,10 +377,9 @@ def cmd_list_binary_pkgs(
 ):
     """List packages present in repo directories and check against repo databases."""
     if threads is None:
-        threads = config.file.build.threads
-    threads = threads or cpu_count()
-    logging.debug(f"Running with {threads=}")
-    pool = ThreadPoolExecutor(threads)
+        threads = 0
+
+    pool = get_thread_pool_executor(threads, quiet=False)
 
     def _get_result_msg(
         pkg_file: Path,
@@ -397,7 +395,7 @@ def cmd_list_binary_pkgs(
         pkgname = pkginfo["pkgname"]
         assert isinstance(pkgname, str) and pkgname
         names_seen.add(pkgname)
-        pkg = repo_obj.packages.get(pkgname)
+        pkg: LocalPackage = repo_obj.packages.get(pkgname)
         repo_name = repo_obj.name
         arch = repo_obj.arch
         if not pkg:
@@ -409,7 +407,7 @@ def cmd_list_binary_pkgs(
         elif pkg.filename.rsplit("/", 1)[-1] != pkg_file.name:
             _missing = (
                 " (which is missing)"
-                if not Path(pkg.acquire()).exists()
+                if not Path(pkg.get_local_path()).exists()
                 else ""
             )
             status = click.style(

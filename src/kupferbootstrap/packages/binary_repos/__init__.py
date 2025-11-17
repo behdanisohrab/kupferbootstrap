@@ -1,4 +1,4 @@
 from .cli import cmd_binary
-from .clean import cmd_prune_binary_repos
+from .clean import cmd_prune
 
-cmd_binary.command("prune")(cmd_prune_binary_repos)
+cmd_binary.add_command(cmd_prune)
